@@ -35,6 +35,17 @@ class Shift {
   bool get isCurrent =>
       status == ShiftStatus.active || status == ShiftStatus.handingOver;
 
+  /// Aynı planın başka bir güne taşınmış hâli.
+  Shift onDates(DateTime from, DateTime to) => Shift(
+        id: id,
+        teamId: teamId,
+        name: name,
+        ownerId: ownerId,
+        startsAt: from,
+        endsAt: to,
+        status: status,
+      );
+
   Shift copyWith({
     String? ownerId,
     ShiftStatus? status,

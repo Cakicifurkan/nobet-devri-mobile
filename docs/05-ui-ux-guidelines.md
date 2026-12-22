@@ -16,8 +16,8 @@ Kısaltmalar: A admin, K senior_analyst, N analyst, D auditor.
 | E-02 | Kayıt | `/kayit` | Herkes | Ad, e-posta, şifre | FR-01 |
 | E-03 | Onay bekliyor | `/onay-bekliyor` | Onaysız | Durum bilgisi, çıkış | FR-07 |
 | E-04 | Panel | `/` | A K N D | Yürürlükteki vardiya, kalan süre, role göre "sıradaki iş" | FR-12, FR-23 |
-| E-05 | Vardiya listesi | `/vardiyalar` | A K N D | Süzgeçli liste; admin için planlama | FR-18, FR-19, FR-21 |
-| E-06 | Vardiya detayı | `/vardiyalar/:id` | A K N D | Nöbetçi, zamanlar, bağlı devir, başlatma | FR-20, FR-22, FR-24 |
+| E-05 | Vardiya listesi | `/vardiyalar` | A K N D | Süzgeçli liste; admin için planlama | FR-18, FR-19, FR-21, FR-83 |
+| E-06 | Vardiya detayı | `/vardiyalar/:id` | A K N D | Nöbetçi, zamanlar, bağlı devir, başlatma | FR-20, FR-22, FR-24, FR-84 |
 | E-07 | **Devir hazırlama** | `/devirler/:id/hazirla` | K N | Kalemler, genel not, gönderme | FR-28 – FR-33 |
 | E-08 | **Devir teslim alma** | `/devirler/:id/teslim-al` | K N | Kalem kabul, geri okuma, ret, tamamlama | FR-34 – FR-36, FR-38, FR-39 |
 | E-09 | Devir geçmişi | `/devirler` | A K N D | Geçmiş devirler ve detayı | FR-40 |

@@ -92,4 +92,7 @@ Hangi prompt ne üretti, incelemede ne bulundu, ne düzeltildi. En yeni kayıt e
   1. Öğrencinin Kemal hesabından aldığı ekran görüntüsünde, Zeynep'in az önce kabul ettiği olay "Nöbette olmayan kişide açık olay var" başlığı altında çıkıyordu. Zeynep devri alan kişi olduğu için uyarı yanlıştı ve kıdemli analisti olayı elinden almaya yönlendiriyordu. Panel artık süren devrin gelen nöbetçisini de nöbette sayıyor. AC-7.16 eklendi.
   2. İlk yönetici konsoldan elle tanımlanırken `status` alanı `role` alanından önce değişirse uygulama rolsüz ama etkin bir hesapla karşılaşıyordu. Böyle bir hesap artık bekleme ekranında kalıyor.
   3. Nöbette olmayan Kemal de "Olay aç" düğmesini görüyordu; formu doldurup sonunda ret alacaktı. Düğme artık yalnızca yürürlükteki nöbetçiye görünüyor. AC-7.17 eklendi.
+  4. Öğrenci vardiya planlamayı kullanışsız buldu: iki kişinin bir aylık nöbeti için form 60 kez doldurulacaktı. P-8.1 ile yinelenen plan (FR-83) ve toplu silme (FR-84) eklendi.
+  5. Dördüncü madde yapılırken fark edildi: plan önceden dolunca, başlatılmadan geçmişte kalan vardiyalar "sıradaki" sanılacak ve devir eski güne yapılacaktı. SD-29 eklendi.
+  6. Ekran görüntüsünde fark edildi: liste en ileri tarihten başlıyordu, bir aylık planda bugünün nöbeti dibe düşerdi. Liste en yakından başlatıldı, "Geçmiş" ayrıldı (AC-8.8); iki yeni dizin gerekti.
 - **Neden testler yakalamadı:** Ekran testlerinde Kemal'in panelinde devir sürerken kabul edilmiş bir olay yoktu; taşma ve erişilebilirlik sınanıyordu, uyarının doğruluğu sınanmıyordu.

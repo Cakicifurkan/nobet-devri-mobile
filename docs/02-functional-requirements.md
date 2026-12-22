@@ -40,10 +40,12 @@ Bu dosya projenin tek kural kaynağıdır. Kod ile bu dosya çelişirse önce bu
 | FR-18 | Admin ekip, nöbetçi, başlangıç ve bitiş girip kaydettiğinde sistem, `PLANNED` durumunda bir vardiya oluşturur. | Devir için adı belli bir ardıl nöbetçi gerekir (IK-02) | admin | Zorunlu | Kural |
 | FR-19 | Vardiya `PLANNED` olduğu sürece sistem, adminin onu değiştirmesine ve silmesine izin verir. | Yürürlükteki ve geçmiş vardiya bozulmasın | admin | Zorunlu | Kural |
 | FR-20 | Ekibin hiç yürürlükte vardiyası yokken nöbetçi başlattığında sistem, ilk vardiyayı devirsiz `ACTIVE` yapar. | İlk vardiyanın öncülü yoktur (SD-10) | Nöbetçi | Zorunlu | Birim |
-| FR-21 | Sistem, vardiyaları ekip, tarih aralığı ve duruma göre süzülebilen bir listede gösterir. | Plan ve geçmiş tek yerden, ekip sınırı içinde görülür (IK-28) | Herkes | Zorunlu | Widget |
+| FR-21 | Sistem, vardiyaları ekip, tarih aralığı ve duruma göre süzülebilen bir listede gösterir; en yakın nöbet önce gelir, geçmiş ayrı açılır. | Plan ve geçmiş tek yerden, ekip sınırı içinde görülür (IK-28) | Herkes | Zorunlu | Widget |
 | FR-22 | Vardiya seçildiğinde sistem, nöbetçisini, zamanlarını, durumunu ve bağlı devri gösterir. | Kimin ne zaman sorumlu olduğu bilinir | Herkes | Zorunlu | Widget |
 | FR-23 | Sistem, panelde yürürlükteki vardiyayı, nöbetçisini ve kalan süreyi gösterir. | "Şu an kim nöbette?" sorusunun cevabı | Herkes | Zorunlu | Widget |
 | FR-24 | Devir sürdüğü sürece sistem, adminin gelen nöbetçiyi gerekçeyle değiştirmesine izin verir. | Gelmeyen kişi ekibi kilitlemesin (SD-04) | admin | Zorunlu | Kural |
+| FR-83 | Admin tekrar ve son gün seçtiğinde sistem, uygun her gün için aynı saatlerde ayrı bir `PLANNED` vardiya oluşturur. | Aynı nöbeti her gün tutan kişi için form tekrar tekrar doldurulmasın (öğrenci denemesi, 22.12.2026) | admin | Zorunlu | Birim |
+| FR-84 | Admin "bu ve sonrakileri sil" seçip onayladığında sistem, aynı kişinin aynı adlı sonraki planlarını birlikte siler. | Düzen değişince ya da kişi ayrılınca plan kolayca kaldırılsın | admin | Olmalı | Birim |
 
 ### 1.3 Devir Teslim
 
@@ -342,7 +344,7 @@ Baştaki ve sondaki boşluklar silinir; yalnızca boşluktan oluşan değer boş
 | Playbook | Ad | metin | Evet | 3-80 | Playbook adı 3 ile 80 karakter arasında olmalı. |
 | Playbook | Adımlar | liste | Evet | 1-30 adım, adım 3-200 karakter | Playbook en az 1, en çok 30 adım içermeli. |
 
-**Sayı sınırları:** olay başına en çok 50 kanıt, 100 IOC, 50 varlık. Nöbetçi başına en çok 50 açık olay. Sayaçlar kurallarda denetlenir; tek istekte birden çok kayıt ekleyip sayacı bir artıran istek bu sınırı aşabilir, zararı kendi olayıyla sınırlıdır.
+**Sayı sınırları:** tek seferde en çok 31 vardiya planlanır; olay başına en çok 50 kanıt, 100 IOC, 50 varlık. Nöbetçi başına en çok 50 açık olay. Sayaçlar kurallarda denetlenir; tek istekte birden çok kayıt ekleyip sayacı bir artıran istek bu sınırı aşabilir, zararı kendi olayıyla sınırlıdır.
 
 ---
 
@@ -409,6 +411,8 @@ Bu tablo `firestore.rules` dosyasının ve kural testlerinin tek kaynağıdır. 
 | SD-25 | Nöbetçinin üstünde 50 açık olay var | Yeni olay açılamaz | "Üst sınıra ulaştın. Eskalasyon aç." | IK-03 |
 | SD-26 | Ortalama hesaplanacak, kapanmış olay yok | Değer hesaplanmaz | "—" | — |
 | SD-27 | Devir sürerken olayın önemi değişti | Kalemin önemi de aynı işlemde değişir; gönderilmiş kalemin risk alanı yeni öneme yetmiyorsa kalem DRAFT olur | Giden: "Olayın önemi yükseldi, kalemi tamamla" | IK-05, IK-08 |
+| SD-28 | Yinelenen planın bir günü çakışıyor | Hiçbir vardiya kaydedilmez | "Bu kişinin 23.12.2026 günü aynı saatlerde başka bir vardiyası var. Hiçbir vardiya kaydedilmedi." | IK-02 |
+| SD-29 | Planlanan vardiya hiç başlatılmadan süresi geçti | Sıradaki vardiya sayılmaz; devir, süresi geçmemiş ilk plana yapılır | Listede "Başlatılmadı" | IK-04, IK-06 |
 
 ---
 
@@ -503,7 +507,7 @@ Varsayım: saldırgan uygulamayı kullanmak zorunda değildir; geçerli bir hesa
 |---|---|---|
 | En az 15 tablo ya da koleksiyon | `docs/04-database-design.md`: 17 koleksiyon | Tasarım |
 | En az 15 ekran | `docs/05-ui-ux-guidelines.md`: 20 ekran | Arayüz kümeleri |
-| Online backend | FR-01 – FR-82, Firebase | Veri katmanı |
+| Online backend | FR-01 – FR-84, Firebase | Veri katmanı |
 | CRUD işlemleri | Bölüm 5 matrisi | Kural testleri |
 | Kayıt, giriş, çıkış, oturum | FR-01, FR-02, FR-05, FR-06 | Kimlik kümesi |
 | Çoklu rol | Bölüm 5, dört rol | Kural testleri |

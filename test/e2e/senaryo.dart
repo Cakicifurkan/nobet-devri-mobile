@@ -22,6 +22,7 @@ import 'package:nobet_devri/domain/repositories/handover_repository.dart';
 import 'package:nobet_devri/domain/repositories/incident_repository.dart';
 import 'package:nobet_devri/domain/repositories/record_repository.dart';
 import 'package:nobet_devri/domain/repositories/shift_repository.dart';
+import 'package:nobet_devri/domain/policies/shift_policy.dart';
 import 'package:nobet_devri/domain/role_catalog.dart';
 import 'package:nobet_devri/domain/rule_violation.dart';
 
@@ -221,10 +222,10 @@ class Scenario {
     }
 
     await step('vardiya planlama ve cakisma (FR-18, IK-02)', () async {
-      await shifts.plan(me, plan('Gece', people['Ali']!, 0, 8));
+      await shifts.plan(me, [plan('Gece', people['Ali']!, 0, 8)]);
       await refused(
-          'IK-02', () => shifts.plan(me, plan('Çakışan', people['Ali']!, 4, 9)));
-      night = (await latest(shifts.watchNext(teamId)))!;
+          'IK-02', () => shifts.plan(me, [plan('Çakışan', people['Ali']!, 4, 9)]));
+      night = (await latest(shifts.watchUpcoming(teamId))).first;
     });
 
     await step('ilk vardiya, olay ve arama (SD-10, FR-43, FR-52)', () async {
@@ -319,7 +320,7 @@ class Scenario {
       final missing = await latest(notifications.watchMine(me.uid, limit: 20));
       check(missing.any((n) => n.type == NotificationType.nextShiftMissing),
           'yöneticiye SD-06 bildirimi gitmeli');
-      await shifts.plan(me, plan('Sabah', zeynep, 8, 16));
+      await shifts.plan(me, [plan('Sabah', zeynep, 8, 16)]);
       await become('Ali');
       handoverId = await handovers.start(me);
       await refused('IK-05', () => handovers.submit(me, handoverId, ''));
@@ -413,7 +414,7 @@ class Scenario {
       await incidents.assign(me, i2, can.uid, reason);
       check((await incident(i2)).ownerId == can.uid, 'Can\'a geçmeli');
       await become('Yonetici');
-      await shifts.plan(me, plan('Akşam', people['Kemal']!, 16, 24));
+      await shifts.plan(me, [plan('Akşam', people['Kemal']!, 16, 24)]);
       await become('Can');
       final id = await handovers.start(me);
       final h = (await latest(handovers.watchHandover(id)))!;
@@ -428,7 +429,7 @@ class Scenario {
 
     await step('AC-6.5 nobet disinda ustlenilen olay devire girer (IK-04)', () async {
       await become('Yonetici');
-      await shifts.plan(me, plan('Gece 2', people['Ali']!, 24, 32));
+      await shifts.plan(me, [plan('Gece 2', people['Ali']!, 24, 32)]);
       await become('Kemal');
       final id = await handovers.start(me);
       final h = (await latest(handovers.watchHandover(id)))!;
@@ -490,6 +491,29 @@ class Scenario {
       await auth.signIn(email: 'Zeynep@test.com', password: password);
       final out = await until((s) => s is SignedOut && s.notice != null);
       check((out as SignedOut).notice!.contains('kapatıldı'), 'mesaj');
+    });
+
+    await step('AC-8.7 yinelenen plan ve toplu silme (FR-83, FR-84)', () async {
+      await become('Yonetici');
+      final far = plan('Aylık', can, 24 * 40, 24 * 40 + 8);
+      final series = ShiftPolicy.expand(far, ShiftRepeat.daily,
+          far.startsAt.add(const Duration(days: 30)));
+      check(series.length == 31, 'bir aylık seri, ${series.length}');
+      await shifts.plan(me, series);
+      await refused('IK-02', () => shifts.plan(me, [far]));
+      final saved = (await latest(
+              shifts.watchShifts(teamId: teamId, limit: 60)))
+          .where((s) => s.name == 'Aylık')
+          .toList()
+        ..sort((a, b) => a.startsAt.compareTo(b.startsAt));
+      final near = await latest(shifts.watchShifts(
+          teamId: teamId, from: far.startsAt, limit: 5));
+      check(near.length == 5 && near.first.startsAt == saved.first.startsAt,
+          'liste en yakından başlamalı');
+      final rest = await shifts.following(saved[10]);
+      check(rest.length == 21, 'sonrakiler, ${rest.length}');
+      await shifts.remove(me, rest);
+      check((await shifts.following(saved.first)).length == 10, 'ilk 10 kalmalı');
     });
 
     await step('profil ve bildirim (FR-14, FR-77)', () async {

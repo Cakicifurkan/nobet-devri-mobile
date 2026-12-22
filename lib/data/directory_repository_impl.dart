@@ -3,9 +3,9 @@ import 'dart:async';
 
 import '../domain/models/app_user.dart';
 import '../domain/models/enums.dart';
-import '../domain/models/shift.dart';
 import '../domain/models/team.dart';
 import '../domain/policies/access_policy.dart';
+import '../domain/policies/shift_policy.dart';
 import '../domain/repositories/account_repository.dart';
 import '../domain/rule_violation.dart';
 import '../domain/validation/limits.dart';
@@ -162,8 +162,11 @@ class FirestoreDirectoryRepository implements DirectoryRepository {
         toShift);
     return (
       incidents: incidents.where((i) => i.status.isOpen).length,
-      shifts:
-          shifts.where((Shift s) => s.status != ShiftStatus.closed).length,
+      shifts: shifts
+          .where((s) =>
+              s.status != ShiftStatus.closed &&
+              !ShiftPolicy.isMissed(s, DateTime.now()))
+          .length,
     );
   }
 

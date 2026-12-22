@@ -1,4 +1,4 @@
-// P-4.2 – Vardiya kuralları (IK-01, IK-02)
+// P-4.2, P-8.1 – Vardiya kuralları (IK-01, IK-02)
 import '../models/app_user.dart';
 import '../models/enums.dart';
 import '../models/shift.dart';
@@ -6,9 +6,64 @@ import '../models/team.dart';
 import '../rule_violation.dart';
 import '../validation/limits.dart';
 
+/// FR-83: aynı vardiyanın hangi günlerde yineleneceği.
+enum ShiftRepeat { once, daily, weekdays }
+
 abstract final class ShiftPolicy {
   static const minDuration = Duration(hours: 1);
   static const maxDuration = Duration(hours: 24);
+
+  /// Tek kayıtta en çok bir aylık plan yapılır.
+  static const maxSeries = 31;
+
+  /// Planı, [until] günü dahil her uygun gün için ayrı bir vardiyaya çevirir.
+  /// Saatler takvimden hesaplanır; yaz saati geçişinde 04.00 yine 04.00 kalır.
+  static List<Shift> expand(Shift plan, ShiftRepeat repeat, DateTime until) {
+    if (repeat == ShiftRepeat.once) return [plan];
+    final from = plan.startsAt.toLocal(), to = plan.endsAt.toLocal();
+    DateTime moved(DateTime t, int days) =>
+        DateTime(t.year, t.month, t.day + days, t.hour, t.minute);
+    final lastDay = DateTime(until.year, until.month, until.day + 1);
+    final series = <Shift>[];
+    for (var i = 0; moved(from, i).isBefore(lastDay); i++) {
+      final start = moved(from, i);
+      final weekend = start.weekday > DateTime.friday;
+      if (repeat == ShiftRepeat.weekdays && weekend) continue;
+      series.add(plan.onDates(start, moved(to, i)));
+      if (series.length > maxSeries) {
+        throw const RuleViolation('FR-83',
+            'Tek seferde en çok 31 vardiya planlanır. Daha yakın bir son gün seç.');
+      }
+    }
+    if (series.isEmpty) {
+      throw const RuleViolation('FR-83',
+          'Seçtiğin aralıkta uygun gün yok. Son günü kontrol et.');
+    }
+    return series;
+  }
+
+  /// Şu anki nöbetçiden sonra sıradaki vardiya. Süresi geçmiş plan (SD-29) ve
+  /// nöbetçinin kendi sonraki vardiyası (IK-06) atlanır.
+  static Shift? nextFor({
+    required Shift? current,
+    required Iterable<Shift> upcoming,
+    required DateTime now,
+  }) {
+    final candidates = [
+      for (final s in upcoming)
+        if (s.status == ShiftStatus.planned &&
+            s.endsAt.isAfter(now) &&
+            s.ownerId != current?.ownerId)
+          s,
+    ]..sort((a, b) => a.startsAt.compareTo(b.startsAt));
+    return candidates.firstOrNull;
+  }
+
+  /// SD-29: hiç başlatılmadan süresi geçen vardiya.
+  static bool isMissed(Shift shift, DateTime now) =>
+      shift.status == ShiftStatus.planned &&
+      shift.incomingHandoverId == null &&
+      !shift.endsAt.isAfter(now);
 
   /// Yeni ya da değiştirilmiş planı denetler. [othersOfOwner], nöbetçinin
   /// kapanmamış diğer vardiyalarıdır.
@@ -42,8 +97,11 @@ abstract final class ShiftPolicy {
         s.startsAt.isBefore(plan.endsAt) &&
         plan.startsAt.isBefore(s.endsAt));
     if (clash) {
-      throw const RuleViolation('IK-02',
-          'Bu kişinin aynı saatlerde başka bir vardiyası var.');
+      // SD-28: seride hangi günün takıldığı söylenir.
+      final day = plan.startsAt.toLocal();
+      throw RuleViolation('IK-02',
+          'Bu kişinin ${day.day}.${day.month}.${day.year} günü aynı saatlerde '
+          'başka bir vardiyası var. Hiçbir vardiya kaydedilmedi.');
     }
   }
 

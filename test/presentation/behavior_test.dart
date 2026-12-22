@@ -7,6 +7,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:nobet_devri/core/failures.dart';
 import 'package:nobet_devri/domain/models/enums.dart';
 import 'package:nobet_devri/domain/models/incident.dart';
+import 'package:nobet_devri/domain/models/shift.dart';
 import 'package:nobet_devri/domain/rule_violation.dart';
 
 import '../support/app_harness.dart';
@@ -297,5 +298,81 @@ void main() {
       expect(find.text('Olay aç'), findsNothing, reason: 'nöbette değil, $path');
       await closeApp(tester);
     }
+  });
+
+  testWidgets('AC-8.5 yönetici tek formla bir aylık nöbet planlar (FR-83)',
+      (tester) async {
+    final world = World(user: admin);
+    registerFallbackValue(<Shift>[]);
+    when(() => world.shifts.plan(any(), any())).thenAnswer((_) async {});
+    await openApp(tester, path: '/vardiyalar', size: const Size(420, 1600));
+    await tester.tap(find.text('Vardiya planla'));
+    await settle(tester);
+    await tester.enterText(find.byType(TextFormField).first, 'Sabah');
+    await tester.tap(find.text('Nöbetçi'));
+    await settle(tester);
+    await tester.tap(find.text('zeynep').last);
+    await settle(tester);
+    await tester.tap(find.text('Bir kez'));
+    await settle(tester);
+    await tester.tap(find.text('Her gün').last);
+    await settle(tester);
+    expect(find.textContaining('30 vardiya oluşturulacak'), findsOneWidget);
+
+    await tester.tap(find.text('Kaydet'));
+    await settle(tester);
+    final plans = verify(() => world.shifts.plan(any(), captureAny()))
+        .captured
+        .single as List<Shift>;
+    expect(plans, hasLength(30));
+    expect(plans.map((s) => s.ownerId).toSet(), {'zeynep'});
+    await closeApp(tester);
+  });
+
+  testWidgets('AC-8.6 "bu ve sonrakileri sil" sayıyı söyler ve onay ister '
+      '(FR-84)', (tester) async {
+    final world = World(user: admin);
+    registerFallbackValue(<Shift>[]);
+    registerFallbackValue(shift('x', 'ali', ShiftStatus.planned));
+    final planned = [
+      for (var i = 1; i <= 3; i++)
+        shift('s$i', 'zeynep', ShiftStatus.planned,
+            from: DateTime.now().add(Duration(days: i)),
+            to: DateTime.now().add(Duration(days: i, hours: 8))),
+    ];
+    when(() => world.shifts.watchShift(any()))
+        .thenAnswer((_) => Stream.value(planned.first));
+    when(() => world.shifts.following(any())).thenAnswer((_) async => planned);
+    when(() => world.shifts.remove(any(), any())).thenAnswer((_) async {});
+    await openApp(tester, path: '/vardiyalar/s1');
+    await tester.tap(find.text('Bu ve sonrakileri sil'));
+    await settle(tester);
+    expect(find.text('3 vardiya silinsin mi?'), findsOneWidget);
+    await tester.tap(find.text('Vazgeç'));
+    await settle(tester);
+    verifyNever(() => world.shifts.remove(any(), any()));
+    await closeApp(tester);
+  });
+
+  testWidgets('AC-8.8 liste en yakın nöbetten başlar, geçmiş ayrı açılır '
+      '(FR-21)', (tester) async {
+    final world = World(user: admin);
+    List<dynamic> asked() => verify(() => world.shifts.watchShifts(
+        teamId: any(named: 'teamId'),
+        status: any(named: 'status'),
+        from: captureAny(named: 'from'),
+        before: captureAny(named: 'before'),
+        past: captureAny(named: 'past'),
+        limit: any(named: 'limit'))).captured;
+    await openApp(tester, path: '/vardiyalar');
+    final first = asked();
+    expect(first.whereType<bool>().single, isFalse);
+    expect(first.whereType<DateTime>().single.isBefore(DateTime.now()), isTrue,
+        reason: 'süren vardiya da listede kalır');
+
+    await tester.tap(find.text('Geçmiş'));
+    await settle(tester);
+    expect(asked().whereType<bool>().single, isTrue);
+    await closeApp(tester);
   });
 }

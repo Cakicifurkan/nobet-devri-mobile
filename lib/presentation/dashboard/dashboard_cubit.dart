@@ -12,6 +12,7 @@ import '../../domain/models/incident.dart';
 import '../../domain/models/records.dart';
 import '../../domain/models/shift.dart';
 import '../../domain/policies/next_task.dart';
+import '../../domain/policies/shift_policy.dart';
 import '../../domain/repositories/handover_repository.dart';
 import '../../domain/repositories/incident_repository.dart';
 import '../../domain/repositories/shift_repository.dart';
@@ -21,7 +22,7 @@ class DashboardState {
     this.ready = false,
     this.error,
     this.current,
-    this.next,
+    this.upcoming = const [],
     this.handover,
     this.items = const [],
     this.mine = const [],
@@ -32,12 +33,15 @@ class DashboardState {
   final bool ready;
   final String? error;
   final Shift? current;
-  final Shift? next;
+  final List<Shift> upcoming;
   final Handover? handover;
   final List<HandoverItem> items;
   final List<Incident> mine;
   final List<Incident> team;
   final List<Escalation> escalations;
+
+  Shift? get next => ShiftPolicy.nextFor(
+      current: current, upcoming: upcoming, now: DateTime.now());
 
   int get draftItems =>
       items.where((i) => i.status == HandoverItemStatus.draft).length;
@@ -72,7 +76,7 @@ class DashboardState {
     bool? ready,
     String? error,
     Shift? Function()? current,
-    Shift? Function()? next,
+    List<Shift>? upcoming,
     Handover? Function()? handover,
     List<HandoverItem>? items,
     List<Incident>? mine,
@@ -83,7 +87,7 @@ class DashboardState {
         ready: ready ?? this.ready,
         error: error,
         current: current == null ? this.current : current(),
-        next: next == null ? this.next : next(),
+        upcoming: upcoming ?? this.upcoming,
         handover: handover == null ? this.handover : handover(),
         items: items ?? this.items,
         mine: mine ?? this.mine,
@@ -123,8 +127,8 @@ class DashboardCubit extends Cubit<DashboardState> {
             ? shift!.handoverId
             : null);
       }, onError: _fail))
-      ..add(_shifts.watchNext(teamId).listen(
-          (shift) => emit(state.copyWith(next: () => shift)),
+      ..add(_shifts.watchUpcoming(teamId).listen(
+          (list) => emit(state.copyWith(upcoming: list)),
           onError: _fail))
       ..add(_incidents
           .watchIncidents(

@@ -18,14 +18,26 @@ class FirestoreShiftRepository implements ShiftRepository {
 
   @override
   Stream<List<Shift>> watchShifts(
-      {String? teamId, ShiftStatus? status, required int limit}) {
+      {String? teamId,
+      ShiftStatus? status,
+      DateTime? from,
+      DateTime? before,
+      bool past = false,
+      required int limit}) {
     Query<Json> query = _shifts;
     if (teamId != null) query = query.where('teamId', isEqualTo: teamId);
     if (status != null) {
       query = query.where('status', isEqualTo: status.code);
     }
+    if (from != null) {
+      query = query.where('startsAt',
+          isGreaterThanOrEqualTo: Timestamp.fromDate(from));
+    }
+    if (before != null) {
+      query = query.where('startsAt', isLessThan: Timestamp.fromDate(before));
+    }
     return _store.watchQuery(
-        query.orderBy('startsAt', descending: true).limit(limit), toShift);
+        query.orderBy('startsAt', descending: past).limit(limit), toShift);
   }
 
   @override
@@ -43,44 +55,75 @@ class FirestoreShiftRepository implements ShiftRepository {
       .map((list) => list.firstOrNull);
 
   @override
-  Stream<Shift?> watchNext(String teamId) => _store
-      .watchQuery(nextShift(_store, teamId), toShift)
-      .map((list) => list.firstOrNull);
+  Stream<List<Shift>> watchUpcoming(String teamId) =>
+      _store.watchQuery(upcoming(_store, teamId), toShift);
 
-  static Query<Json> nextShift(Store store, String teamId) => store.db
-      .collection(Col.shifts)
-      .where('teamId', isEqualTo: teamId)
-      .where('status', isEqualTo: ShiftStatus.planned.code)
-      .orderBy('startsAt')
-      .limit(1);
+  /// Vardiya en çok 24 saat sürer; daha önce başlamış planın süresi geçmiştir.
+  static Query<Json> upcoming(Store store, String teamId) =>
+      _plannedFrom(store, teamId,
+              DateTime.now().subtract(ShiftPolicy.maxDuration))
+          .limit(10);
+
+  static Query<Json> _plannedFrom(Store store, String teamId, DateTime from) =>
+      store.db
+          .collection(Col.shifts)
+          .where('teamId', isEqualTo: teamId)
+          .where('status', isEqualTo: ShiftStatus.planned.code)
+          .where('startsAt', isGreaterThanOrEqualTo: Timestamp.fromDate(from))
+          .orderBy('startsAt');
 
   @override
-  Future<void> plan(AppUser actor, Shift plan) async {
-    final id = _store.newId(Col.shifts);
-    await _savePlan(actor, plan, (tx) {
-      tx.create(Col.shifts, id, {
-        'teamId': plan.teamId,
-        ..._planFields(plan),
-        'status': ShiftStatus.planned.code,
-        'openIncidentIds': <String>[],
-        'handoverId': null,
-        'incomingHandoverId': null,
-        'activatedAt': null,
-        'closedAt': null,
-      });
-      _notifyOwner(tx, actor, plan, id);
-    });
+  Future<List<Shift>> following(Shift shift) async {
+    final planned = await _store.fetch(
+        _plannedFrom(_store, shift.teamId, shift.startsAt), toShift);
+    return [
+      for (final s in planned)
+        if (s.ownerId == shift.ownerId &&
+            s.name == shift.name &&
+            s.incomingHandoverId == null)
+          s,
+    ];
   }
 
   @override
+  Future<void> plan(AppUser actor, List<Shift> plans) =>
+      _savePlan(actor, plans, (tx) {
+        for (final plan in plans) {
+          tx.create(Col.shifts, _store.newId(Col.shifts), {
+            'teamId': plan.teamId,
+            ..._planFields(plan),
+            'status': ShiftStatus.planned.code,
+            'openIncidentIds': <String>[],
+            'handoverId': null,
+            'incomingHandoverId': null,
+            'activatedAt': null,
+            'closedAt': null,
+          });
+        }
+        final name = plans.first.name.trim();
+        tx.notify(
+            actor, [plans.first.ownerId], NotificationType.shiftAssigned,
+            title: plans.length == 1
+                ? 'Vardiyan planlandı: $name'
+                : '${plans.length} vardiyan planlandı: $name',
+            route: Screens.shifts);
+      });
+
+  @override
   Future<void> edit(AppUser actor, Shift plan) =>
-      _savePlan(actor, plan, (tx) {
-        tx.update(Col.shifts, plan.id, _planFields(plan));
-        _notifyOwner(tx, actor, plan, plan.id);
+      _savePlan(actor, [plan], (tx) {
+        tx
+          ..update(Col.shifts, plan.id, _planFields(plan))
+          ..notify(actor, [plan.ownerId], NotificationType.shiftAssigned,
+              title: 'Vardiyan planlandı: ${plan.name.trim()}',
+              route: Screens.shift(plan.id));
       }, editing: true);
 
-  Future<void> _savePlan(AppUser actor, Shift plan, void Function(Tx) write,
+  /// Seride ekip ve nöbetçi aynıdır; yalnızca günler değişir.
+  Future<void> _savePlan(
+      AppUser actor, List<Shift> plans, void Function(Tx) write,
       {bool editing = false}) async {
+    final plan = plans.first;
     // Çakışma denetimi sorgu gerektirir; kurallar bunu yapamaz (docs/06, 6).
     final others = await _store.fetch(
         _shifts.where('ownerId', isEqualTo: plan.ownerId), toShift);
@@ -91,13 +134,15 @@ class FirestoreShiftRepository implements ShiftRepository {
         final current = await tx.read(Col.shifts, plan.id, toShift);
         ShiftPolicy.checkEditable(actor: actor, shift: current);
       }
-      ShiftPolicy.checkPlan(
-        actor: actor,
-        team: team,
-        plan: plan,
-        owner: owner,
-        othersOfOwner: others,
-      );
+      for (final each in plans) {
+        ShiftPolicy.checkPlan(
+          actor: actor,
+          team: team,
+          plan: each,
+          owner: owner,
+          othersOfOwner: others,
+        );
+      }
       write(tx);
     });
   }
@@ -109,16 +154,16 @@ class FirestoreShiftRepository implements ShiftRepository {
         'endsAt': Timestamp.fromDate(plan.endsAt),
       };
 
-  static void _notifyOwner(Tx tx, AppUser actor, Shift plan, String id) =>
-      tx.notify(actor, [plan.ownerId], NotificationType.shiftAssigned,
-          title: 'Vardiyan planlandı: ${plan.name.trim()}',
-          route: Screens.shift(id));
-
   @override
-  Future<void> remove(AppUser actor, Shift shift) => _store.run((tx) async {
-        final current = await tx.read(Col.shifts, shift.id, toShift);
-        ShiftPolicy.checkEditable(actor: actor, shift: current);
-        tx.delete(Col.shifts, shift.id);
+  Future<void> remove(AppUser actor, List<Shift> shifts) =>
+      _store.run((tx) async {
+        for (final shift in shifts) {
+          final current = await tx.read(Col.shifts, shift.id, toShift);
+          ShiftPolicy.checkEditable(actor: actor, shift: current);
+        }
+        for (final shift in shifts) {
+          tx.delete(Col.shifts, shift.id);
+        }
       });
 
   @override

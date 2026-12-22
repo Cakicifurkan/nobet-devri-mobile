@@ -301,7 +301,8 @@ Tam liste `firestore.indexes.json` dosyasındadır. Olay listesinde bütün süz
 | incidents | teamId, status, severity ya da ownerId ↑ + lastActivityAt ↓ (dört dizin) | Olay listesi, panel |
 | incidents | titleSearch (dizi) + lastActivityAt ↓; ayrıca teamId ile | Olay arama |
 | incidents | teamId ↑, openedAt ↓ | Rapor |
-| shifts | teamId ya da status ↑ + startsAt ↓ | Vardiya listesi |
+| shifts | teamId ya da status ↑ + startsAt ↑ | Vardiya listesi, yaklaşanlar |
+| shifts | teamId ya da status ↑ + startsAt ↓ | Vardiya listesi, geçmiş |
 | shifts | teamId ↑, status ↑, startsAt ↑ | Ardıl vardiya |
 | handovers | teamId ya da status ↑ + createdAt ↓ | Devir geçmişi, rapor |
 | handover_items | teamId ↑, incidentId ↑, createdAt ↓ | Olayın devir geçmişi |

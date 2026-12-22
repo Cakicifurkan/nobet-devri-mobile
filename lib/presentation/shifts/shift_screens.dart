@@ -9,8 +9,10 @@ import '../../domain/models/app_user.dart';
 import '../../domain/models/enums.dart';
 import '../../domain/models/shift.dart';
 import '../../domain/policies/access_policy.dart';
+import '../../domain/policies/shift_policy.dart';
 import '../../domain/repositories/handover_repository.dart';
 import '../../domain/repositories/shift_repository.dart';
+import '../../domain/rule_violation.dart';
 import '../../domain/validation/limits.dart' as limits;
 import '../dashboard/dashboard_screen.dart';
 import '../session/session_cubit.dart';
@@ -32,14 +34,28 @@ class _ShiftListScreenState extends State<ShiftListScreen> {
   String? _teamId;
   ShiftStatus? _status;
   DateTimeRange? _range;
+  bool _past = false;
   late final PagedCubit<Shift> _cubit = PagedCubit(_source());
 
   Stream<List<Shift>> Function(int) _source() {
     final me = context.me;
     final teamId = me.standsWatch ? me.teamId : _teamId;
     final status = _status;
-    return (limit) => getIt<ShiftRepository>()
-        .watchShifts(teamId: teamId, status: status, limit: limit);
+    final range = _range;
+    final past = _past && range == null;
+    final now = DateTime.now();
+    // Süren vardiya da görünsün diye en uzun vardiya kadar geriden başlanır.
+    final from = past
+        ? null
+        : (range?.start ?? now).subtract(ShiftPolicy.maxDuration);
+    final before = past ? now : range?.end.add(const Duration(days: 1));
+    return (limit) => getIt<ShiftRepository>().watchShifts(
+        teamId: teamId,
+        status: status,
+        from: from,
+        before: before,
+        past: past,
+        limit: limit);
   }
 
   void _change(VoidCallback update) {
@@ -78,6 +94,14 @@ class _ShiftListScreenState extends State<ShiftListScreen> {
         child: Column(
           children: [
             FilterBar(children: [
+              FilterChip(
+                label: const Text('Geçmiş'),
+                selected: _past && _range == null,
+                onSelected: (v) => _change(() {
+                  _past = v;
+                  _range = null;
+                }),
+              ),
               if (!me.standsWatch)
                 FilterMenu<String>(
                   label: 'Ekip',
@@ -98,7 +122,7 @@ class _ShiftListScreenState extends State<ShiftListScreen> {
                 selected: _range != null,
                 onSelected: (_) async {
                   if (_range != null) {
-                    setState(() => _range = null);
+                    _change(() => _range = null);
                     return;
                   }
                   final now = DateTime.now();
@@ -107,7 +131,7 @@ class _ShiftListScreenState extends State<ShiftListScreen> {
                     firstDate: DateTime(now.year - 2),
                     lastDate: DateTime(now.year + 2),
                   );
-                  if (picked != null) setState(() => _range = picked);
+                  if (picked != null) _change(() => _range = picked);
                 },
               ),
             ]),
@@ -146,8 +170,7 @@ class _ShiftCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Tags([
-              Tag(shift.status.label,
-                  color: shift.isCurrent ? context.scheme.primary : null),
+              ShiftTag(shift),
               if (!context.me.standsWatch)
                 Tag(context.directory.teamName(shift.teamId)),
             ]),
@@ -160,7 +183,30 @@ class _ShiftCard extends StatelessWidget {
       );
 }
 
-/// FR-18, FR-19
+/// SD-29: süresi geçmiş plan "Planlandı" diye görünüp yanıltmasın.
+class ShiftTag extends StatelessWidget {
+  const ShiftTag(this.shift, {super.key});
+
+  final Shift shift;
+
+  @override
+  Widget build(BuildContext context) =>
+      ShiftPolicy.isMissed(shift, DateTime.now())
+          ? Tag('Başlatılmadı',
+              icon: Icons.event_busy_outlined, color: context.colors.high)
+          : Tag(shift.status.label,
+              color: shift.isCurrent ? context.scheme.primary : null);
+}
+
+extension on ShiftRepeat {
+  String get label => switch (this) {
+        ShiftRepeat.once => 'Bir kez',
+        ShiftRepeat.daily => 'Her gün',
+        ShiftRepeat.weekdays => 'Hafta içi her gün',
+      };
+}
+
+/// FR-18, FR-19, FR-83
 Future<void> editShift(BuildContext context, [Shift? existing]) async {
   final me = context.me;
   final directory = context.read<DirectoryCubit>().state;
@@ -174,6 +220,26 @@ Future<void> editShift(BuildContext context, [Shift? existing]) async {
       DateTime(now.year, now.month, now.day, now.hour + 1);
   var end =
       existing?.endsAt.toLocal() ?? start.add(const Duration(hours: 8));
+  var repeat = ShiftRepeat.once;
+  var until = start.add(const Duration(days: 29));
+
+  Shift draft() => Shift(
+        id: existing?.id ?? '',
+        teamId: teamId ?? '',
+        name: name.text,
+        ownerId: ownerId ?? '',
+        startsAt: start,
+        endsAt: end,
+        status: ShiftStatus.planned,
+      );
+  String count() {
+    try {
+      final n = ShiftPolicy.expand(draft(), repeat, until).length;
+      return '$n vardiya oluşturulacak, her biri ayrı ayrı düzenlenebilir.';
+    } on RuleViolation catch (e) {
+      return e.message;
+    }
+  }
 
   await showFormSheet(
     context,
@@ -226,32 +292,46 @@ Future<void> editShift(BuildContext context, [Shift? existing]) async {
             : 'Bitiş, başlangıçtan sonra olmalı.'),
       ),
       const SizedBox(height: Gap.l),
+      if (existing == null) ...[
+        ChoiceField<ShiftRepeat>(
+          label: 'Tekrar',
+          values: ShiftRepeat.values,
+          labelOf: (r) => r.label,
+          value: repeat,
+          onChanged: (v) => setState(() => repeat = v ?? repeat),
+        ),
+        if (repeat != ShiftRepeat.once) ...[
+          _DateTimeField(
+              label: 'Son gün',
+              value: until,
+              dateOnly: true,
+              onChanged: (v) => setState(() => until = v)),
+          Align(alignment: Alignment.centerLeft, child: Muted(count())),
+          const SizedBox(height: Gap.l),
+        ],
+      ],
     ]),
-    onSubmit: () {
-      final plan = Shift(
-        id: existing?.id ?? '',
-        teamId: teamId!,
-        name: name.text,
-        ownerId: ownerId!,
-        startsAt: start,
-        endsAt: end,
-        status: ShiftStatus.planned,
-      );
+    onSubmit: () async {
       final repository = getIt<ShiftRepository>();
-      return existing == null
-          ? repository.plan(me, plan)
-          : repository.edit(me, plan);
+      existing == null
+          ? await repository.plan(
+              me, ShiftPolicy.expand(draft(), repeat, until))
+          : await repository.edit(me, draft());
     },
   );
 }
 
 class _DateTimeField extends StatelessWidget {
   const _DateTimeField(
-      {required this.label, required this.value, required this.onChanged});
+      {required this.label,
+      required this.value,
+      required this.onChanged,
+      this.dateOnly = false});
 
   final String label;
   final DateTime value;
   final ValueChanged<DateTime> onChanged;
+  final bool dateOnly;
 
   Future<void> _pick(BuildContext context) async {
     final day = await showDatePicker(
@@ -261,6 +341,7 @@ class _DateTimeField extends StatelessWidget {
       lastDate: DateTime(value.year + 2),
     );
     if (day == null || !context.mounted) return;
+    if (dateOnly) return onChanged(day);
     final time = await showTimePicker(
         context: context, initialTime: TimeOfDay.fromDateTime(value));
     if (time == null) return;
@@ -276,7 +357,7 @@ class _DateTimeField extends StatelessWidget {
           child: InputDecorator(
             decoration: InputDecoration(
                 labelText: label, suffixIcon: const Icon(Icons.edit_calendar)),
-            child: Text(Dates.full(value)),
+            child: Text(dateOnly ? Dates.day(value) : Dates.full(value)),
           ),
         ),
       );
@@ -331,7 +412,7 @@ class _ShiftDetail extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Tag(shift.status.label),
+              ShiftTag(shift),
               const SizedBox(height: Gap.s),
               Text(shift.name, style: context.text.titleLarge),
               Labeled('Nöbetçi', directory.nameOf(shift.ownerId)),
@@ -378,7 +459,26 @@ class _ShiftDetail extends StatelessWidget {
                       'Bu işlem geri alınamaz.',
                   yes: 'Sil');
               if (!yes) return;
-              await repository.remove(me, shift);
+              await repository.remove(me, [shift]);
+              if (context.mounted) context.pop();
+            },
+          ),
+          // FR-84
+          ActionButton(
+            label: 'Bu ve sonrakileri sil',
+            kind: ButtonKind.text,
+            onPressed: () async {
+              final series = await repository.following(shift);
+              if (!context.mounted) return;
+              final yes = await confirm(context,
+                  title: '${series.length} vardiya silinsin mi?',
+                  body: '${directory.nameOf(shift.ownerId)} için planlanmış '
+                      '"${shift.name}" vardiyaları, '
+                      '${Dates.day(shift.startsAt)} ve sonrası. '
+                      'Bu işlem geri alınamaz.',
+                  yes: 'Hepsini sil');
+              if (!yes) return;
+              await repository.remove(me, series);
               if (context.mounted) context.pop();
             },
           ),

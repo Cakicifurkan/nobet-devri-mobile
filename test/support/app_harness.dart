@@ -208,13 +208,19 @@ class World {
 
     when(() => shifts.watchCurrent(any()))
         .thenAnswer((_) => Stream.value(current));
-    when(() => shifts.watchNext(any())).thenAnswer((_) =>
-        Stream.value(shift('sabah', 'zeynep', ShiftStatus.planned)));
+    when(() => shifts.watchUpcoming(any())).thenAnswer((_) => Stream.value([
+          shift('sabah', 'zeynep', ShiftStatus.planned,
+              from: now.add(const Duration(hours: 1)),
+              to: now.add(const Duration(hours: 9))),
+        ]));
     when(() => shifts.watchShift(any()))
         .thenAnswer((_) => Stream.value(current));
     when(() => shifts.watchShifts(
             teamId: any(named: 'teamId'),
             status: any(named: 'status'),
+            from: any(named: 'from'),
+            before: any(named: 'before'),
+            past: any(named: 'past'),
             limit: any(named: 'limit')))
         .thenAnswer((_) => Stream.value([current]));
 

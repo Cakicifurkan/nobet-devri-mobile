@@ -120,6 +120,18 @@ describe('Ekip ve vardiya', () => {
     await no('admin', plan({ openIncidentIds: ['i1'] }));
   });
 
+  test('AC-8.7 bir aylık plan tek işlemde yazılır ve silinir (FR-83, FR-84)', async () => {
+    const day = (i) => ({
+      startsAt: new Date(w.T0.toMillis() + i * 864e5),
+      endsAt: new Date(w.T0.toMillis() + i * 864e5 + 288e5),
+    });
+    const ids = Array.from({ length: 31 }, (_, i) => `shifts/gun${i}`);
+    await no('kemal', ids.map((p, i) => ['set', p, w.shift(day(i))]));
+    await ok('admin', ids.map((p, i) => ['set', p, w.shift(day(i))]));
+    await no('ali', ids.map((p) => ['del', p]));
+    await ok('admin', ids.map((p) => ['del', p]));
+  });
+
   test('başlamış vardiya düzenlenemez, silinemez (FR-19)', async () => {
     await ok('admin', [['up', 'shifts/sabah', { ownerId: 'can' }]]);
     await no('admin', [['up', 'shifts/gece', { ownerId: 'can' }]]);

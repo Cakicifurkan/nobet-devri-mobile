@@ -8,7 +8,7 @@ import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-EXPECTED = {"FR": 82, "IK": 28, "SD": 27, "KG": 14, "TH": 12}
+EXPECTED = {"FR": 84, "IK": 28, "SD": 29, "KG": 14, "TH": 12}
 CODE = re.compile(r"\b(?:FR|IK|SD|KG|TH)-\d\d\b")
 
 

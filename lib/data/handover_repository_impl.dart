@@ -10,6 +10,7 @@ import '../domain/models/shift.dart';
 import '../domain/policies/access_policy.dart';
 import '../domain/policies/evidence_policy.dart';
 import '../domain/policies/handover_policy.dart';
+import '../domain/policies/shift_policy.dart';
 import '../domain/repositories/handover_repository.dart';
 import '../domain/rule_violation.dart';
 import '../domain/validation/limits.dart';
@@ -64,10 +65,14 @@ class FirestoreHandoverRepository implements HandoverRepository {
   @override
   Future<String> start(AppUser actor) async {
     final teamId = actor.teamId!;
-    final nextId = (await _store.fetch(
-            FirestoreShiftRepository.nextShift(_store, teamId), toShift))
-        .firstOrNull
-        ?.id;
+    final upcoming = await _store.fetch(
+        FirestoreShiftRepository.upcoming(_store, teamId), toShift);
+    // Kendi sonraki vardiyası ve süresi geçmiş plan sıradaki sayılmaz.
+    final nextId = ShiftPolicy.nextFor(
+      current: null,
+      upcoming: upcoming.where((s) => s.ownerId != actor.uid),
+      now: DateTime.now(),
+    )?.id;
     if (nextId == null) await _reportMissingShift(actor);
     await _adoptLooseIncidents(actor, teamId);
 
