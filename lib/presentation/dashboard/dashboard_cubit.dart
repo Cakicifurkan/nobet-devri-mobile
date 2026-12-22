@@ -52,15 +52,21 @@ class DashboardState {
       );
 
   /// SD-05: nöbette olmayan analistin üstünde kalmış, devirde de olmayan olaylar.
-  List<Incident> strandedFor(AppUser user, bool Function(String) isSenior) => [
-        if (user.isSenior)
-          for (final i in team)
-            if (i.status.isOpen &&
-                i.activeItemId == null &&
-                i.ownerId != current?.ownerId &&
-                !isSenior(i.ownerId))
-              i,
-      ];
+  /// Devir sürerken gelen nöbetçinin kabul ettiği olaylar sahipsiz sayılmaz.
+  List<Incident> strandedFor(AppUser user, bool Function(String) isSenior) {
+    if (!user.isSenior) return const [];
+    final handingOver = current?.status == ShiftStatus.handingOver;
+    if (handingOver && handover == null) return const [];
+    final onDuty = {current?.ownerId, if (handingOver) handover!.toUserId};
+    return [
+      for (final i in team)
+        if (i.status.isOpen &&
+            i.activeItemId == null &&
+            !onDuty.contains(i.ownerId) &&
+            !isSenior(i.ownerId))
+          i,
+    ];
+  }
 
   DashboardState copyWith({
     bool? ready,

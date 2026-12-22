@@ -84,3 +84,11 @@ Hangi prompt ne üretti, incelemede ne bulundu, ne düzeltildi. En yeni kayıt e
   4. İki bölmeli görünüm, yan menünün genişliği hesaba katılmadığı için 840 dp'de açılmıyordu. Düzeltildi.
   5. Koyu temada düğme yazısının karşıtlığı artırıldı.
 - **Doğrulama:** 116 test geçiyor. Uygulamanın kendisi emülatöre bağlanıp ekrandan 20 adımla denendi: giriş, devir hazırlama, eksik kalemle gönderme denemesi, geri okuma, ret, karar, devralma, olay açma, arama, başvuru onayı, denetim kaydı, çıkış.
+
+## 22.12.2026 – Emülatörde ilk deneme (gerçek Firebase projesi)
+
+- **Deneyen:** Öğrenci. Android emülatörü, dört hesap: yönetici, Ali, Zeynep, Kemal.
+- **Bulunanlar ve düzeltmeler:**
+  1. Öğrencinin Kemal hesabından aldığı ekran görüntüsünde, Zeynep'in az önce kabul ettiği olay "Nöbette olmayan kişide açık olay var" başlığı altında çıkıyordu. Zeynep devri alan kişi olduğu için uyarı yanlıştı ve kıdemli analisti olayı elinden almaya yönlendiriyordu. Panel artık süren devrin gelen nöbetçisini de nöbette sayıyor. AC-7.16 eklendi.
+  2. İlk yönetici konsoldan elle tanımlanırken `status` alanı `role` alanından önce değişirse uygulama rolsüz ama etkin bir hesapla karşılaşıyordu. Böyle bir hesap artık bekleme ekranında kalıyor.
+- **Neden testler yakalamadı:** Ekran testlerinde Kemal'in panelinde devir sürerken kabul edilmiş bir olay yoktu; taşma ve erişilebilirlik sınanıyordu, uyarının doğruluğu sınanmıyordu.

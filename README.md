@@ -52,7 +52,7 @@ Gerekenler: Flutter 3.47 ya da üstü, Android SDK, Node.js.
 
 | Ne | Nasıl | Sonuç (22.12.2026) |
 |---|---|---|
-| İş kuralları ve ekranlar | `flutter test` | 117 test geçiyor; domain kapsaması %96 |
+| İş kuralları ve ekranlar | `flutter test` | 119 test geçiyor; domain kapsaması %96 |
 | Güvenlik kuralları | `cd test/rules && npm install && npm test` | 65 test geçiyor |
 | Uçtan uca senaryo | `test/e2e/senaryo.dart`, web derlemesi ve emülatörle | 18 adım geçiyor |
 | Gereksinim izlenebilirliği | `python tool/izlenebilirlik.py` | Kopukluk yok |
