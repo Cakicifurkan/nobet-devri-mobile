@@ -1,0 +1,26 @@
+# Flutter
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+build/
+coverage/
+*.iml
+.idea/
+.vscode/
+
+# Android
+android/local.properties
+android/.gradle/
+android/key.properties
+*.jks
+*.keystore
+
+# Firebase (KG-09)
+google-services.json
+firebase-debug.log
+firestore-debug.log
+ui-debug.log
+
+# Yerel çıktılar
+raporlar/
