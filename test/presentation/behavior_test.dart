@@ -283,4 +283,19 @@ void main() {
     expect(find.text('Devir teslim alma'), findsOneWidget);
     await closeApp(tester);
   });
+
+  testWidgets('AC-7.17 "Olay aç" yalnızca yürürlükteki nöbetçiye görünür '
+      '(IK-03)', (tester) async {
+    for (final path in ['/', '/olaylar']) {
+      World(user: ali);
+      await openApp(tester, path: path);
+      expect(find.text('Olay aç'), findsOneWidget, reason: 'nöbetçi, $path');
+      await closeApp(tester);
+
+      World(user: kemal);
+      await openApp(tester, path: path);
+      expect(find.text('Olay aç'), findsNothing, reason: 'nöbette değil, $path');
+      await closeApp(tester);
+    }
+  });
 }

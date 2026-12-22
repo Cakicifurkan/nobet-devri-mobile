@@ -91,6 +91,7 @@ Yöneticinin kendi satırında düzenleme düğmesi olmasın (SD-20). Hesaplanam
 - **AC-7.14** Bildirim okunur ve ilgili ekranı açar (FR-77).
 - **AC-7.15** Panel, her role kendi sıradaki işini gösterir.
 - **AC-7.16** "Nöbette olmayan kişide açık olay" uyarısı, süren devirde gelen nöbetçinin kabul ettiği olay için çıkmaz (SD-05).
+- **AC-7.17** "Olay aç" düğmesi yalnızca yürürlükteki nöbetçiye görünür (IK-03).
 
 ## Sınır Durumlar
 

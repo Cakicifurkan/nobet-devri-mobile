@@ -21,6 +21,7 @@ import '../shared/load_cubit.dart';
 import '../shared/views.dart';
 import 'incident_card.dart';
 import 'incident_detail_screen.dart';
+import 'new_incident_button.dart';
 
 class IncidentListScreen extends StatefulWidget {
   const IncidentListScreen({super.key});
@@ -89,11 +90,7 @@ class _IncidentListScreenState extends State<IncidentListScreen> {
     return AppPage(
       title: 'Olaylar',
       floating: me.standsWatch
-          ? FloatingActionButton.extended(
-              onPressed: () => context.push(Screens.newIncident),
-              icon: const Icon(Icons.add),
-              label: const Text('Olay aç'),
-            )
+          ? const NewIncidentButton()
           : null,
       body: BlocProvider.value(
         value: _cubit,
@@ -174,7 +171,7 @@ class _IncidentListScreenState extends State<IncidentListScreen> {
                         icon: Icons.verified_user_outlined,
                         title: 'Kayıtlı olay yok',
                         body: me.standsWatch
-                            ? 'Yeni bir olay fark edersen "Olay aç" ile ekle.'
+                            ? 'Olayı, yürürlükteki nöbetçi "Olay aç" ile ekler.'
                             : 'Ekiplerin açtığı olaylar burada görünür.',
                       ),
                 builder: (context, incidents) => PageList(children: [

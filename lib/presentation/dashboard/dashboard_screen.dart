@@ -17,6 +17,7 @@ import '../../domain/repositories/handover_repository.dart';
 import '../../domain/repositories/incident_repository.dart';
 import '../../domain/repositories/shift_repository.dart';
 import '../incidents/incident_card.dart';
+import '../incidents/new_incident_button.dart';
 import '../session/session_cubit.dart';
 import '../shared/actions.dart';
 import '../shared/app_page.dart';
@@ -34,11 +35,7 @@ class DashboardScreen extends StatelessWidget {
     return AppPage(
       title: 'Panel',
       floating: me.standsWatch
-          ? FloatingActionButton.extended(
-              onPressed: () => context.push(Screens.newIncident),
-              icon: const Icon(Icons.add),
-              label: const Text('Olay aç'),
-            )
+          ? const NewIncidentButton()
           : null,
       body: me.standsWatch
           ? BlocProvider(
