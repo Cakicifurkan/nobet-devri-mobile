@@ -46,7 +46,7 @@ Gerekenler: Flutter 3.47 ya da üstü, Android SDK, Node.js.
 2. Android uygulaması ekle (paket adı `com.furkancakici.nobet_devri`) ve inen `google-services.json` dosyasını `android/app/` klasörüne koy. Bu dosya repoda yoktur.
 3. `tool\firebase_yukle.bat`: güvenlik kurallarını ve dizinleri Firebase'e yükler.
 4. `tool\calistir.bat`: uygulamayı derler ve bağlı telefona kurar. Telefon yoksa bilgisayardaki emülatörü kendisi açar.
-5. **İlk yönetici:** Uygulamadan kayıt ol. Firebase konsolunda `users` koleksiyonundaki belgeni aç; `role` alanını `admin`, `status` alanını `ACTIVE` yap. Uygulama içinden kimse yönetici olamaz (IK-26).
+5. **İlk yönetici:** Uygulamadan kayıt ol. Firebase konsolunda `users` koleksiyonundaki belgeni aç; önce `role` alanını (türü string) `admin`, sonra `status` alanını `ACTIVE` yap. Uygulama içinden kimse yönetici olamaz (IK-26).
 
 ## Testler
 

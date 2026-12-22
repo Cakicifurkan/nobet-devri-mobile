@@ -61,7 +61,10 @@ class FirebaseAuthRepository implements AuthRepository {
             case UserStatus.pendingApproval:
               out.add(WaitingApproval(profile));
             case UserStatus.active:
-              out.add(SignedIn(profile));
+              // Konsoldan elle düzenlenen kayıtta rol unutulmuş olabilir.
+              out.add(profile.role == null
+                  ? WaitingApproval(profile)
+                  : SignedIn(profile));
             case UserStatus.disabled:
               notice = 'Hesabın kapatıldı. Yöneticine başvur.';
               await signOut();
