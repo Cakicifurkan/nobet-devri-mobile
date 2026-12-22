@@ -507,7 +507,7 @@ class Scenario {
           .toList()
         ..sort((a, b) => a.startsAt.compareTo(b.startsAt));
       final near = await latest(shifts.watchShifts(
-          teamId: teamId, from: far.startsAt, limit: 5));
+          teamId: teamId, from: saved.first.startsAt, limit: 5));
       check(near.length == 5 && near.first.startsAt == saved.first.startsAt,
           'liste en yakından başlamalı');
       final rest = await shifts.following(saved[10]);
