@@ -60,3 +60,14 @@ Hangi prompt ne üretti, incelemede ne bulundu, ne düzeltildi. En yeni kayıt e
   3. Belge erişim bütçesi hesaptan ölçüme döndü: sınır emülatörde ayrıca denendi, bütün işlemler içinde kalıyor.
   4. İlk çalıştırmada 64 testten 1'i kaldı. Hata testteydi: adminin rolünü yine "admin" yapmaya çalışıyordu, yani hiçbir şey değişmiyordu. Test düzeltildi.
 - **Doğrulama:** Firestore emülatörü 1.19.8, 64/64.
+
+## 22.12.2026 – Küme 06, veri katmanı ve kimlik doğrulama
+
+- **Prompt:** P-6.1 – P-6.8
+- **Araç:** Claude Opus 5.6
+- **Çıktı:** `lib/data/**`, `lib/domain/repositories/**`, `lib/core/**`, `test/e2e/**`
+- **Uçtan uca senaryonun bulduğu hatalar ve düzeltmeler:**
+  1. Kayıttan hemen sonra çıkış yapan kişinin kullanıcı belgesi sunucuya hiç ulaşmıyordu; uygulama yerel kopyayı görüp "kayıt tamam" sayıyordu. Artık sunucunun onayladığı belge bekleniyor.
+  2. Gelen nöbetçi değiştikten sonra (SD-05), önceki kişide kalan olay yeni nöbetçiye atanamıyordu. Güvenlik kuralı eski ve yeni listenin aynı vardiya olabileceğini hesaba katmıyordu. Kural düzeltildi, testi eklendi.
+  3. Senaryonun kendisi önbellekteki eski değeri okuyup yanlış yere hata verdi; bekleme eklendi.
+- **Doğrulama:** Senaryo 18/18 adım, kural testleri 65/65.

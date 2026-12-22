@@ -449,8 +449,11 @@ service cloud.firestore {
         return after('shifts', new().ownerShiftId).ownerId == new().ownerId
           && id in after('shifts', new().ownerShiftId).openIncidentIds;
       }
+      // Eski sorumlunun listesinden çıkmış mı? Aynı vardiyanın nöbetçisi
+      // değiştiyse (SD-05) liste zaten yeni kişinindir.
       function unlisted() {
         return old().ownerShiftId == null
+          || old().ownerShiftId == new().ownerShiftId
           || !(id in after('shifts', old().ownerShiftId).openIncidentIds);
       }
       // Yürürlükteki nöbetçiye geçen olay onun listesine girmek zorundadır;

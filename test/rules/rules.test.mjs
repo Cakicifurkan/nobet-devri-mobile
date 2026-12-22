@@ -532,6 +532,16 @@ describe('Olay', () => {
     await ok('kemal', ops);
   });
 
+  test('SD-05 önceki gelen nöbetçide kalan olay, yeni nöbetçiye atanır', async () => {
+    await w.seed(env, {
+      'shifts/gece': w.shift({ status: 'ACTIVE', ownerId: 'can' }),
+      'incidents/i1': w.incident({ ownerId: 'zeynep' }),
+    });
+    await ok('kemal', w.patch(w.assign('kemal', 'can', 'gece').map((o) =>
+      (o[1] === 'shifts/gece' ? [o[0], o[1], { openIncidentIds: ['i1'] }] : o)),
+    'custody_events/a1', { fromUserId: 'zeynep' }));
+  });
+
   test('vardiya dışında üstlenilen olay, nöbette listeye bağlanır (IK-04)', async () => {
     await w.seed(env, { 'incidents/i3': w.incident({ ownerShiftId: null }) });
     await ok('ali', [
