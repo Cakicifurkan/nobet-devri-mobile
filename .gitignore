@@ -26,4 +26,4 @@ ui-debug.log
 raporlar/
 
 # Kural testleri
-node_modules/
+node_modules

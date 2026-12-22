@@ -20,6 +20,11 @@ class FirebaseAuthRepository implements AuthRepository {
   /// Kayıt sırasında girilen ad; kullanıcı belgesi yazılırken kullanılır.
   String? _pendingName;
 
+  final _online = StreamController<bool>.broadcast();
+
+  @override
+  Stream<bool> watchOnline() => _online.stream.distinct();
+
   @override
   Stream<Session> watchSession() {
     late final StreamController<Session> out;
@@ -41,6 +46,8 @@ class FirebaseAuthRepository implements AuthRepository {
           .snapshots(includeMetadataChanges: true)
           .listen(
         (doc) async {
+          // Bağlantı kopunca Firestore aynı belgeyi önbellekten verir.
+          if (doc.exists) _online.add(!doc.metadata.isFromCache);
           // Sunucunun henüz onaylamadığı yazma, oturum durumu sayılmaz.
           if (doc.metadata.hasPendingWrites) return;
           final data = doc.data();

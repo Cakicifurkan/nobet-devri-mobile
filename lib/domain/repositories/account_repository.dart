@@ -31,6 +31,9 @@ class SignedIn extends Session {
 
 abstract interface class AuthRepository {
   Stream<Session> watchSession();
+
+  /// Sunucuyla bağlantı kopunca false (SD-12).
+  Stream<bool> watchOnline();
   Future<void> signIn({required String email, required String password});
   Future<void> register({
     required String displayName,

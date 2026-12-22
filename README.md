@@ -31,13 +31,42 @@ gereksinim → prompt → inceleme → kod ve test → günlük
 |---|---|---|
 | 01 | Gereksinimler | Tamam |
 | 02 | Tasarım | Tamam |
-| 03 | Devir teslim çekirdeği | Tamam, 23 test geçiyor |
-| 04 | Olay, vardiya, kanıt ve playbook kuralları | Sırada |
-| 05 | Firestore kuralları ve kural testleri | |
-| 06 | Veri katmanı ve kimlik doğrulama | |
-| 07 | Ekranlar | |
-| 08 | Rapor, erişilebilirlik ve son denetim | |
+| 03 | Devir teslim çekirdeği | Tamam |
+| 04 | Olay, vardiya, kanıt ve playbook kuralları | Tamam |
+| 05 | Firestore kuralları ve kural testleri | Tamam |
+| 06 | Veri katmanı ve kimlik doğrulama | Tamam |
+| 07 | Ekranlar | Tamam |
+| 08 | Telefonda deneme ve son denetim | Sürüyor |
 
-## Doğrulama
+## Kurulum
 
-Windows'ta `tool\dogrula.bat` dosyasına çift tıkla. Kod denetimini, testleri ve izlenebilirlik denetimini çalıştırır, sonucu `raporlar\dogrulama.txt` dosyasına yazar.
+Gerekenler: Flutter 3.47 ya da üstü, Android SDK, Node.js.
+
+1. Firebase'de bir proje aç. **Authentication > Email/Password** yöntemini etkinleştir, **Firestore** veritabanını production kipinde oluştur.
+2. Android uygulaması ekle (paket adı `com.furkancakici.nobet_devri`) ve inen `google-services.json` dosyasını `android/app/` klasörüne koy. Bu dosya repoda yoktur.
+3. `tool\firebase_yukle.bat`: güvenlik kurallarını ve dizinleri Firebase'e yükler.
+4. `tool\calistir.bat`: uygulamayı derler ve bağlı telefona ya da emülatöre kurar.
+5. **İlk yönetici:** Uygulamadan kayıt ol. Firebase konsolunda `users` koleksiyonundaki belgeni aç; `role` alanını `admin`, `status` alanını `ACTIVE` yap. Uygulama içinden kimse yönetici olamaz (IK-26).
+
+## Testler
+
+| Ne | Nasıl | Sonuç (22.12.2026) |
+|---|---|---|
+| İş kuralları ve ekranlar | `flutter test` | 117 test geçiyor; domain kapsaması %96 |
+| Güvenlik kuralları | `cd test/rules && npm install && npm test` | 65 test geçiyor |
+| Uçtan uca senaryo | `test/e2e/senaryo.dart`, web derlemesi ve emülatörle | 18 adım geçiyor |
+| Gereksinim izlenebilirliği | `python tool/izlenebilirlik.py` | Kopukluk yok |
+
+Windows'ta `tool\dogrula.bat` kod denetimini, testleri ve izlenebilirlik denetimini birlikte çalıştırır.
+
+## Elle doğrulanacaklar
+
+Otomatik testle ölçülemeyen gereksinimler. Sonuçlar burada olduğu gibi yazılacak.
+
+| Kod | Ne | Sonuç |
+|---|---|---|
+| FR-04 | Şifre sıfırlama e-postası geliyor mu? | Henüz denenmedi |
+| FR-05 | Uygulama kapatılıp açılınca oturum sürüyor mu? | Henüz denenmedi |
+| KG-01 | 200 olaylı listenin açılış süresi | Henüz ölçülmedi |
+| KG-08 | Çıkıştan sonra çevrimdışı açılınca eski veri görünüyor mu? | Henüz denenmedi |
+| KG-14 | Beş olaylı devir kaç dakikada gönderiliyor? (üç kişi) | Henüz ölçülmedi |

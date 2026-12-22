@@ -71,3 +71,16 @@ Hangi prompt ne üretti, incelemede ne bulundu, ne düzeltildi. En yeni kayıt e
   2. Gelen nöbetçi değiştikten sonra (SD-05), önceki kişide kalan olay yeni nöbetçiye atanamıyordu. Güvenlik kuralı eski ve yeni listenin aynı vardiya olabileceğini hesaba katmıyordu. Kural düzeltildi, testi eklendi.
   3. Senaryonun kendisi önbellekteki eski değeri okuyup yanlış yere hata verdi; bekleme eklendi.
 - **Doğrulama:** Senaryo 18/18 adım, kural testleri 65/65.
+
+## 22.12.2026 – Küme 07, ekranlar
+
+- **Prompt:** P-7.1 – P-7.8
+- **Araç:** Claude Opus 5.6
+- **Çıktı:** `lib/presentation/**`, `lib/core/{theme,router}.dart`, `test/presentation/**`
+- **İncelemede bulunanlar ve düzeltmeler:**
+  1. Ekran okuyucu, seçilebilir metinleri yazı alanı sanıyordu ve bunlar 48 dp'den küçüktü. Erişilebilirlik testi yakaladı; düz metne çevrildi, özet değerlerinin yanına kopyalama düğmesi kondu.
+  2. %200 yazıda giriş ekranının başlığı taşıyordu. Düzeltildi.
+  3. Devir hazırlama ekranında aşağı kayınca kaç kalemin hazır olduğu görünmüyordu. İlerleme, gönder düğmesinin üstüne taşındı.
+  4. İki bölmeli görünüm, yan menünün genişliği hesaba katılmadığı için 840 dp'de açılmıyordu. Düzeltildi.
+  5. Koyu temada düğme yazısının karşıtlığı artırıldı.
+- **Doğrulama:** 116 test geçiyor. Uygulamanın kendisi emülatöre bağlanıp ekrandan 20 adımla denendi: giriş, devir hazırlama, eksik kalemle gönderme denemesi, geri okuma, ret, karar, devralma, olay açma, arama, başvuru onayı, denetim kaydı, çıkış.

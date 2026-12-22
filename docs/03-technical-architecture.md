@@ -18,6 +18,7 @@ flowchart LR
 
 ```text
 lib/
+  app.dart         uygulamanın kökü
   core/            tema, rota, bağımlılık kaydı, ortak hata türleri
   domain/
     models/        değişmez veri sınıfları ve durum listeleri
@@ -43,7 +44,7 @@ tool/              denetim ve kurulum betikleri
 | `data` | `domain`, `core`, Firebase paketleri | `presentation` |
 | `presentation` | `domain`, `core`, Flutter | `data`, Firebase paketleri |
 
-Bu sınırları `test/architecture_test.dart` denetler (KG-13). `data` ile `presentation` yalnızca `lib/main.dart` ve `core/di` içinde buluşur.
+Bu sınırları `test/architecture_test.dart` denetler (KG-13). `data` ile `presentation` yalnızca `core/di.dart` içinde buluşur.
 
 ## 4. Kritik bir işlemin yolu: kalem kabulü
 

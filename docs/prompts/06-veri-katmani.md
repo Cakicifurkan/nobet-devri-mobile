@@ -81,6 +81,7 @@ bütün akış gerçek güvenlik kurallarından geçsin.
 - **AC-6.5** Nöbet dışında üstlenilen olay sonraki devirde yer alır (IK-04).
 - **AC-6.6** Pasifleştirilen kişi giriş yapamaz ve nedenini görür (SD-21).
 - **AC-6.7** Teknik hata kodu kullanıcıya gösterilmez (KG-12).
+- **AC-6.8** Ekranlar Firebase'i ve veri katmanını içe aktarmaz; veri katmanı ekranları içe aktarmaz (KG-13).
 
 ## Sınır Durumlar
 

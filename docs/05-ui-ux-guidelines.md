@@ -70,8 +70,8 @@ flowchart TD
 
 Yukarıdan aşağıya:
 
-1. **Başlık:** Kimden kime, planlanan saat. Örnek: "Gece vardiyası, Ali → Zeynep".
-2. **İlerleme:** "5 kalemden 4'ü hazır". Eksik kaleme dokununca oraya kayar.
+1. **Başlık:** Kimden kime. Örnek: "Ali → Zeynep".
+2. **İlerleme:** "Hazır: 4 / 5 kalem", gönder düğmesinin hemen üstünde sabit durur; sayfa kaysa da görünür.
 3. **Kalemler:** Önce CRITICAL. Her kartta önem etiketi, başlık, canlı nottan dolmuş alanlar. Eksik alan kartın üstünde yazar.
 4. **Genel vardiya notu:** Servis durumu ve olay dışı bilgi.
 5. **Alt çubuk:** "Devri gönder". Eksik varsa düğme etkin kalır; basınca ilk eksik kaleme götürür ve nedenini söyler.
@@ -122,7 +122,7 @@ Hepsi 4,5:1 sınırının üstündedir (KG-05). Önem yalnızca renkle verilmez;
 - Boşluk ölçeği: 4, 8, 12, 16, 24, 32.
 - Köşe yarıçapı: 12 (kart), 8 (alan ve düğme).
 - Dokunma alanı: en az 48x48 dp.
-- Genişlik 600 dp ve üstündeyken liste ile detay yan yana görünür; alt menü yan menüye döner (KG-06).
+- Genişlik 600 dp ve üstündeyken alt menü yan menüye döner. 840 dp ve üstündeyken olay listesi ile detayı yan yana görünür (KG-06).
 
 ## 9. Metin dili
 
