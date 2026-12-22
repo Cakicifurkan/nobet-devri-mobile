@@ -37,3 +37,26 @@ Hangi prompt ne üretti, incelemede ne bulundu, ne düzeltildi. En yeni kayıt e
   1. IK-12 açığı: gelen nöbetçi değiştirilince, kalemi reddeden eski nöbetçi taraf sayılmıyor ve kendi reddine karar verebiliyordu. Kaleme `rejectedBy` alanı eklendi; prompt, veri modeli ve yetki dokümanı güncellendi, testi yazıldı.
   2. İzlenebilirlik betiği IK-01 ihlalinin sınanmadığını gösterdi. Test eklendi.
 - **Doğrulama:** `flutter test` 23/23 geçti (Flutter 3.47.5, Dart 3.13.4). `flutter analyze` önce klasör adındaki Türkçe karakter yüzünden çöktü; `tool/dogrula.bat` bunu aşacak şekilde düzeltildi. Sonraki çalıştırmada testte kullanılmayan bir içe aktarma bulundu ve silindi; denetim temiz.
+
+## 22.12.2026 – Küme 04, olay, vardiya, kanıt ve playbook kuralları
+
+- **Prompt:** P-4.1 – P-4.6
+- **Araç:** Claude Opus 5.6
+- **Çıktı:** `lib/domain/models/**`, `lib/domain/policies/**`, `lib/domain/validation/**`, `test/domain/**`
+- **İncelemede bulunanlar ve düzeltmeler:**
+  1. Devir sürerken olayın önemi yükselirse ne olacağı yazılmamıştı. Kalem eski önemde kalsa geri okuma istenmezdi. SD-27 eklendi.
+  2. Gelen nöbetçi değişince (SD-05) önceki kişinin kabul ettiği olaylar yeni nöbetçinin vardiya listesinde kalıyordu; sonraki devir IK-04'e takılırdı. Liste boşaltılıyor.
+  3. Süren bir devrin hedefi olan vardiya silinebiliyordu. `incomingHandoverId` alanı eklendi.
+- **Doğrulama:** `flutter analyze` temiz, `flutter test` 62/62.
+
+## 22.12.2026 – Küme 05, güvenlik kuralları
+
+- **Prompt:** P-5.1, P-5.2
+- **Araç:** Claude Opus 5.6
+- **Çıktı:** `firestore.rules`, `firestore.indexes.json`, `test/rules/**`
+- **İncelemede bulunanlar ve düzeltmeler:**
+  1. Kurallar 50 kalemin önemini oluşturma anında olayla karşılaştıramıyor (belge sınırı). Saldırgan kritik kalemi LOW yazıp geri okumadan kaçabilirdi. Önem, kabul anında olaydan yeniden okunuyor.
+  2. Kıdemli analistin nöbet dışında üstlendiği olay, sonraki nöbetinde devir listesine girmiyordu. Listeye bağlama işlemi eklendi.
+  3. Belge erişim bütçesi hesaptan ölçüme döndü: sınır emülatörde ayrıca denendi, bütün işlemler içinde kalıyor.
+  4. İlk çalıştırmada 64 testten 1'i kaldı. Hata testteydi: adminin rolünü yine "admin" yapmaya çalışıyordu, yani hiçbir şey değişmiyordu. Test düzeltildi.
+- **Doğrulama:** Firestore emülatörü 1.19.8, 64/64.

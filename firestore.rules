@@ -1,0 +1,829 @@
+// P-5.1 – docs/06-authentication-authorization.md, bölüm 4'ün karşılığı.
+// Uygulamayı atlayıp doğrudan istek gönderen birini yalnızca bu dosya durdurur.
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------------------------------------------------------------- Ortak
+
+    function uid() { return request.auth.uid; }
+    function doc(col, id) { return /databases/$(database)/documents/$(col)/$(id); }
+    function before(col, id) { return get(doc(col, id)).data; }
+    function after(col, id) { return getAfter(doc(col, id)).data; }
+    function old() { return resource.data; }
+    function new() { return request.resource.data; }
+
+    function me() { return before('users', uid()); }
+    // TH-09: durum her istekte okunur; kapatılan hesabın açık oturumu işe yaramaz.
+    function active() { return request.auth != null && me().status == 'ACTIVE'; }
+    function admin() { return active() && me().role == 'admin'; }
+    function watcher(t) {
+      return active() && me().role in ['analyst', 'senior_analyst'] && me().teamId == t;
+    }
+    function senior(t) { return watcher(t) && me().role == 'senior_analyst'; }
+    function judge(t) { return senior(t) || admin(); }
+    // IK-28
+    function reads(t) {
+      return active() && (me().role in ['admin', 'auditor'] || me().teamId == t);
+    }
+    // TH-03: denetçi hiçbir şey yazamaz.
+    function works(t) { return watcher(t) || admin(); }
+
+    function now(field) { return new()[field] == request.time; }
+    function text(value, min, max) {
+      return value is string && value.trim().size() >= min && value.size() <= max;
+    }
+    function reason(value) { return text(value, 20, 500); }
+    function changed() { return new().diff(old()).affectedKeys(); }
+    function only(keys) { return changed().hasOnly(keys); }
+
+    // IK-25: denetim kaydı bu istekte, bu kişi tarafından, bu belge için yazılmış.
+    function audited(action, id) {
+      let log = after('audit_logs', new().lastAuditId);
+      return new().lastAuditId != old().lastAuditId
+        && log.at == request.time
+        && log.actorId == uid()
+        && log.action == action
+        && log.targetId == id;
+    }
+
+    // ---------------------------------------------------------------- users
+
+    match /users/{id} {
+      function validAccess() {
+        return new().status == 'DISABLED'
+          || (new().status == 'ACTIVE' && (
+            (new().role in ['analyst', 'senior_analyst'] && new().teamId is string)
+            || (new().role in ['admin', 'auditor'] && new().teamId == null)));
+      }
+      function accessAction() {
+        return changed().hasAny(['status']) ? 'STATUS_CHANGED'
+          : changed().hasAny(['role']) ? 'ROLE_CHANGED' : 'TEAM_CHANGED';
+      }
+
+      allow read: if request.auth != null && (id == uid() || (active() && (
+        me().role in ['admin', 'auditor']
+        || (old().teamId != null && old().teamId == me().teamId)
+        || old().role == 'admin')));
+
+      allow create: if request.auth != null && id == uid()
+        && new().keys().hasOnly(['displayName', 'email', 'role', 'teamId', 'status',
+          'themeMode', 'createdAt', 'updatedAt', 'lastAuditId'])
+        && new().role == null && new().teamId == null && new().lastAuditId == null
+        && new().status == 'PENDING_APPROVAL'
+        && new().email == request.auth.token.email
+        && text(new().displayName, 2, 60)
+        && new().themeMode in ['system', 'light', 'dark']
+        && now('createdAt') && now('updatedAt');
+
+      // TH-01, IK-26: kişi kendi rolünü, ekibini, durumunu değiştiremez.
+      allow update: if (id == uid() && active()
+          && only(['displayName', 'themeMode', 'updatedAt'])
+          && text(new().displayName, 2, 60)
+          && new().themeMode in ['system', 'light', 'dark']
+          && now('updatedAt'))
+        || (id != uid() && admin()
+          && only(['role', 'teamId', 'status', 'updatedAt', 'lastAuditId'])
+          && validAccess() && now('updatedAt')
+          && audited(accessAction(), id));
+      // IK-27: delete tanımlı değildir, kapalıdır.
+    }
+
+    // Rol tanımları kurulumda bir kez yazılır, sonra değişmez.
+    match /roles/{id} {
+      allow read: if active();
+      allow create: if admin()
+        && id in ['admin', 'senior_analyst', 'analyst', 'auditor']
+        && new().keys().hasOnly(['label', 'description', 'menu'])
+        && text(new().label, 2, 40) && new().menu is list;
+    }
+
+    // ---------------------------------------------------------------- teams
+
+    match /teams/{id} {
+      // Kayıtlı ekipler ad listesi olarak görünür; içerik teamId ile korunur.
+      allow read: if active();
+      allow create: if admin()
+        && new().keys().hasOnly(['name', 'archived', 'currentShiftId', 'createdAt'])
+        && text(new().name, 2, 40) && new().archived == false
+        && new().currentShiftId == null && now('createdAt');
+      allow update: if (admin() && only(['name', 'archived'])
+          && text(new().name, 2, 40) && new().archived is bool
+          && (new().archived == false || old().currentShiftId == null))
+        // IK-01: yürürlükteki vardiya ancak ilk başlatmada ya da devirle değişir.
+        || (watcher(id) && only(['currentShiftId'])
+          && after('shifts', new().currentShiftId).status == 'ACTIVE'
+          && after('shifts', new().currentShiftId).ownerId == uid()
+          && after('shifts', new().currentShiftId).teamId == id
+          && (old().currentShiftId == null
+            || after('shifts', old().currentShiftId).status == 'CLOSED'));
+    }
+
+    // --------------------------------------------------------------- shifts
+
+    match /shifts/{id} {
+      function validPlan() {
+        return text(new().name, 2, 40) && new().ownerId is string
+          && new().endsAt >= new().startsAt + duration.value(1, 'h')
+          && new().endsAt <= new().startsAt + duration.value(24, 'h')
+          && before('users', new().ownerId).teamId == new().teamId
+          && before('users', new().ownerId).status == 'ACTIVE';
+      }
+      function planUpdate() {
+        return admin() && old().status == 'PLANNED' && old().incomingHandoverId == null
+          && only(['name', 'ownerId', 'startsAt', 'endsAt']) && validPlan();
+      }
+      // SD-04: nöbetçi, süren devrin gelen kişisiyle birlikte değişir.
+      function incomingChanged() {
+        return admin() && old().status == 'PLANNED' && old().incomingHandoverId != null
+          && only(['ownerId', 'openIncidentIds']) && new().openIncidentIds == []
+          && before('handovers', old().incomingHandoverId).toUserId == old().ownerId
+          && after('handovers', old().incomingHandoverId).toUserId == new().ownerId
+          && new().ownerId != old().ownerId;
+      }
+      // SD-10
+      function firstStart() {
+        return old().status == 'PLANNED' && new().status == 'ACTIVE'
+          && old().ownerId == uid() && watcher(old().teamId)
+          && only(['status', 'activatedAt']) && now('activatedAt')
+          && old().incomingHandoverId == null
+          && before('teams', old().teamId).currentShiftId == null
+          && after('teams', old().teamId).currentShiftId == id;
+      }
+      // IK-15: iki vardiya da devrin son durumuna bağlıdır.
+      function takenOver() {
+        return old().status == 'PLANNED' && new().status == 'ACTIVE'
+          && old().ownerId == uid() && watcher(old().teamId)
+          && only(['status', 'activatedAt']) && now('activatedAt')
+          && after('handovers', old().incomingHandoverId).status == 'COMPLETED';
+      }
+      function handedOver() {
+        return old().status == 'HANDING_OVER' && new().status == 'CLOSED'
+          && watcher(old().teamId) && only(['status', 'closedAt']) && now('closedAt')
+          && after('handovers', old().handoverId).status == 'COMPLETED'
+          && before('handovers', old().handoverId).status == 'SUBMITTED';
+      }
+      function handoverStarted() {
+        return old().status == 'ACTIVE' && new().status == 'HANDING_OVER'
+          && old().ownerId == uid() && watcher(old().teamId)
+          && only(['status', 'handoverId'])
+          && after('handovers', new().handoverId).fromShiftId == id
+          && after('handovers', new().handoverId).createdAt == request.time;
+      }
+      function handoverCancelled() {
+        return old().status == 'HANDING_OVER' && new().status == 'ACTIVE'
+          && old().ownerId == uid() && watcher(old().teamId) && only(['status'])
+          && after('handovers', old().handoverId).status == 'CANCELLED';
+      }
+      function targetLinked() {
+        return old().status == 'PLANNED' && watcher(old().teamId)
+          && only(['incomingHandoverId'])
+          && ((old().incomingHandoverId == null
+              && after('handovers', new().incomingHandoverId).toShiftId == id
+              && after('handovers', new().incomingHandoverId).fromUserId == uid()
+              && after('handovers', new().incomingHandoverId).createdAt == request.time)
+            || (new().incomingHandoverId == null && old().openIncidentIds == []
+              && after('handovers', old().incomingHandoverId).status == 'CANCELLED'));
+      }
+      // Listeye bir seferde tek olay girer ya da çıkar ve olayın kendisi de
+      // aynı işlemde buna uygun değişmiştir (IK-04'ün dayanağı).
+      function incidentAdded() {
+        let x = new().openIncidentIds[new().openIncidentIds.size() - 1];
+        return new().openIncidentIds == old().openIncidentIds.concat([x])
+          && !(x in old().openIncidentIds)
+          && new().openIncidentIds.size() <= 50
+          && after('incidents', x).ownerId == old().ownerId
+          && after('incidents', x).ownerShiftId == id
+          && after('incidents', x).status != 'CLOSED';
+      }
+      function incidentRemoved() {
+        let x = old().openIncidentIds.removeAll(new().openIncidentIds)[0];
+        return new().openIncidentIds == old().openIncidentIds.removeAll([x])
+          && (after('incidents', x).ownerId != old().ownerId
+            || after('incidents', x).status == 'CLOSED');
+      }
+      function listUpdate() {
+        return works(old().teamId) && old().status != 'CLOSED'
+          && only(['openIncidentIds'])
+          && (new().openIncidentIds.size() > old().openIncidentIds.size()
+            ? incidentAdded() : incidentRemoved());
+      }
+
+      allow read: if reads(old().teamId);
+      allow create: if admin()
+        && new().keys().hasOnly(['teamId', 'name', 'ownerId', 'startsAt', 'endsAt',
+          'status', 'openIncidentIds', 'handoverId', 'incomingHandoverId',
+          'activatedAt', 'closedAt'])
+        && new().status == 'PLANNED' && new().openIncidentIds == []
+        && new().handoverId == null && new().incomingHandoverId == null
+        && new().activatedAt == null && new().closedAt == null && validPlan();
+      allow update: if changed().hasAny(['openIncidentIds'])
+        ? (listUpdate() || incomingChanged())
+        : changed().hasAny(['status'])
+          ? (firstStart() || takenOver() || handedOver() || handoverStarted()
+            || handoverCancelled())
+          : (planUpdate() || incomingChanged() || targetLinked());
+      allow delete: if admin() && old().status == 'PLANNED'
+        && old().incomingHandoverId == null;
+    }
+
+    // ------------------------------------------------------------ handovers
+
+    match /handovers/{id} {
+      function outgoing() {
+        return old().fromUserId == uid() && watcher(old().teamId);
+      }
+      function open() { return old().status in ['DRAFT', 'SUBMITTED']; }
+
+      // IK-04: kalem listesi, vardiyanın açık olay listesinin birebir karşılığıdır.
+      function coversAll(ids) {
+        return new().itemCount == ids.size()
+          && new().pendingItemIds.size() == ids.size()
+          && (ids.size() == 0 || new().pendingItemIds.join(',')
+            == id + '_' + ids.join(',' + id + '_'));
+      }
+      function noteEdited() {
+        return outgoing() && old().status == 'DRAFT' && only(['generalNote'])
+          && new().generalNote is string && new().generalNote.size() <= 1000;
+      }
+      function submitted() {
+        return outgoing() && old().status == 'DRAFT' && new().status == 'SUBMITTED'
+          && only(['status', 'submittedAt', 'generalNote']) && now('submittedAt')
+          && new().generalNote is string && new().generalNote.size() <= 1000;
+      }
+      function cancelled() {
+        return outgoing() && old().status == 'DRAFT' && new().status == 'CANCELLED'
+          && only(['status', 'pendingItemIds']) && new().pendingItemIds == []
+          && after('shifts', old().fromShiftId).status == 'ACTIVE';
+      }
+      // TH-08: listeden çıkan kalem aynı işlemde sonuçlanmış olmalı (IK-07, IK-14).
+      function itemFinished() {
+        let x = old().pendingItemIds.removeAll(new().pendingItemIds)[0];
+        return works(old().teamId) && open() && only(['pendingItemIds'])
+          && new().pendingItemIds == old().pendingItemIds.removeAll([x])
+          && after('handover_items', x).status in ['ACCEPTED', 'SETTLED']
+          && after('handover_items', x).updatedAt == request.time;
+      }
+      // SD-02
+      function itemAdded() {
+        let x = new().pendingItemIds[new().pendingItemIds.size() - 1];
+        return outgoing() && open() && only(['pendingItemIds', 'itemCount'])
+          && new().pendingItemIds == old().pendingItemIds.concat([x])
+          && new().itemCount == old().itemCount + 1
+          && after('handover_items', x).status == 'DRAFT'
+          && after('handover_items', x).createdAt == request.time;
+      }
+      // SD-04, SD-05
+      function incomingChanged() {
+        return admin() && open() && only(['toUserId', 'lastAuditId'])
+          && new().toUserId != old().toUserId
+          && new().toUserId != old().fromUserId
+          && before('users', new().toUserId).teamId == old().teamId
+          && before('users', new().toUserId).status == 'ACTIVE'
+          && after('shifts', old().toShiftId).ownerId == new().toUserId
+          && audited('INCOMING_CHANGED', id);
+      }
+      function completed() {
+        return old().status == 'SUBMITTED' && new().status == 'COMPLETED'
+          && old().toUserId == uid() && watcher(old().teamId)
+          && only(['status', 'emptyConfirmed', 'completedAt', 'lastAuditId'])
+          && old().pendingItemIds == []
+          && (old().itemCount > 0 || new().emptyConfirmed == true)
+          && now('completedAt')
+          && after('shifts', old().fromShiftId).status == 'CLOSED'
+          && after('shifts', old().toShiftId).status == 'ACTIVE'
+          && after('teams', old().teamId).currentShiftId == old().toShiftId
+          && audited('HANDOVER_COMPLETED', id);
+      }
+
+      allow read: if reads(old().teamId);
+      allow create: if watcher(new().teamId)
+        && new().fromUserId == uid() && new().toUserId != uid()
+        && new().status == 'DRAFT' && new().emptyConfirmed == false
+        && new().lastAuditId == null && now('createdAt')
+        && new().submittedAt == null && new().completedAt == null
+        && new().generalNote == ''
+        && before('shifts', new().fromShiftId).status == 'ACTIVE'
+        && before('shifts', new().fromShiftId).ownerId == uid()
+        && after('shifts', new().fromShiftId).handoverId == id
+        && before('shifts', new().toShiftId).status == 'PLANNED'
+        && before('shifts', new().toShiftId).ownerId == new().toUserId
+        && before('shifts', new().toShiftId).teamId == new().teamId
+        && after('shifts', new().toShiftId).incomingHandoverId == id
+        && coversAll(before('shifts', new().fromShiftId).openIncidentIds);
+      // IK-16: tamamlanan ya da iptal edilen devir için hiçbir dal doğru olmaz.
+      allow update: if changed().hasAny(['pendingItemIds'])
+        ? (changed().hasAny(['status']) ? cancelled()
+          : new().pendingItemIds.size() > old().pendingItemIds.size()
+            ? itemAdded() : itemFinished())
+        : (noteEdited() || submitted() || completed() || incomingChanged());
+    }
+
+    // ------------------------------------------------------- handover_items
+
+    match /handover_items/{id} {
+      function handover() { return after('handovers', old().handoverId); }
+      function incident() { return after('incidents', old().incidentId); }
+      function pendingOpen() { return !(old().status in ['ACCEPTED', 'SETTLED']); }
+      function important(s) { return s in ['HIGH', 'CRITICAL']; }
+
+      function sized() {
+        return new().summary is string && new().summary.size() <= 500
+          && new().nextStep is string && new().nextStep.size() <= 300
+          && new().riskAndCondition is string && new().riskAndCondition.size() <= 300;
+      }
+      // IK-05
+      function complete() {
+        return text(new().summary, 10, 500) && text(new().nextStep, 5, 300)
+          && (text(new().riskAndCondition, 10, 300)
+            || (!important(old().severity) && new().riskAndCondition.trim() == ''));
+      }
+      function edited() {
+        return old().status == 'DRAFT' && handover().fromUserId == uid()
+          && watcher(old().teamId)
+          && only(['summary', 'nextStep', 'riskAndCondition', 'status', 'updatedAt'])
+          && now('updatedAt') && sized()
+          && (new().status == 'DRAFT' || (new().status == 'PENDING'
+            && handover().status == 'SUBMITTED' && complete()));
+      }
+      // IK-08, IK-13. Önem olaydan yeniden okunur; kalemde düşük gösterilemez.
+      function accepted() {
+        return old().status == 'PENDING' && new().status == 'ACCEPTED'
+          && handover().toUserId == uid() && watcher(old().teamId)
+          && handover().status == 'SUBMITTED'
+          && only(['status', 'readBack', 'updatedAt', 'lastAuditId']) && now('updatedAt')
+          && old().severity == incident().severity
+          && (!important(old().severity) || text(new().readBack, 10, 300))
+          && incident().ownerId == uid()
+          && incident().lastAuditId == new().lastAuditId
+          && !(id in handover().pendingItemIds)
+          && audited('ITEM_ACCEPTED', id);
+      }
+      // IK-09
+      function rejected() {
+        let esc = after('escalations', id + '_' + string(old().correctionCount));
+        return old().status == 'PENDING' && new().status == 'REJECTED'
+          && handover().toUserId == uid() && watcher(old().teamId)
+          && handover().status == 'SUBMITTED'
+          && only(['status', 'rejectReason', 'rejectedBy', 'updatedAt', 'lastAuditId'])
+          && now('updatedAt') && new().rejectedBy == uid() && reason(new().rejectReason)
+          && esc.status == 'OPEN' && esc.openedAt == request.time
+          && audited('ITEM_REJECTED', id);
+      }
+      // IK-10, IK-11, IK-12
+      function decided() {
+        return old().status == 'REJECTED' && judge(old().teamId)
+          && uid() != handover().fromUserId && uid() != handover().toUserId
+          && uid() != old().rejectedBy
+          && handover().status == 'SUBMITTED'
+          && only(['status', 'decision', 'decisionReason', 'decidedBy', 'settledBy',
+            'correctionCount', 'updatedAt', 'lastAuditId'])
+          && now('updatedAt') && new().decidedBy == uid() && reason(new().decisionReason)
+          && after('escalations', id + '_' + string(old().correctionCount)).status
+            == 'DECIDED'
+          && audited('ITEM_DECIDED', id)
+          && (new().decision == 'SEND_BACK' ? sentBack() : settled());
+      }
+      function sentBack() {
+        return new().status == 'DRAFT' && old().correctionCount == 0
+          && new().correctionCount == 1 && new().settledBy == old().settledBy;
+      }
+      function settled() {
+        return new().status == 'SETTLED' && new().settledBy == 'DECISION'
+          && new().correctionCount == old().correctionCount
+          && incident().lastAuditId == new().lastAuditId
+          && !(id in handover().pendingItemIds)
+          && ((new().decision == 'ASSIGN_TO_INCOMING'
+              && incident().ownerId == handover().toUserId)
+            || (new().decision == 'TAKE_OVER' && senior(old().teamId)
+              && incident().ownerId == uid()));
+      }
+      // SD-03
+      function incidentClosed() {
+        return pendingOpen() && new().status == 'SETTLED' && judge(old().teamId)
+          && only(['status', 'settledBy', 'updatedAt']) && now('updatedAt')
+          && new().settledBy == 'INCIDENT_CLOSED'
+          && incident().status == 'CLOSED' && incident().closedAt == request.time;
+      }
+      // SD-27
+      function severitySynced() {
+        return pendingOpen() && watcher(old().teamId)
+          && only(['severity', 'status', 'updatedAt']) && now('updatedAt')
+          && new().severity == incident().severity
+          && (new().status == old().status
+            || (old().status == 'PENDING' && new().status == 'DRAFT'));
+      }
+
+      allow read: if reads(old().teamId);
+      allow create: if watcher(new().teamId)
+        && id == new().handoverId + '_' + new().incidentId
+        && new().status == 'DRAFT' && new().correctionCount == 0
+        && new().readBack == null && new().rejectReason == null
+        && new().rejectedBy == null && new().decision == null
+        && new().decisionReason == null && new().decidedBy == null
+        && new().settledBy == null && new().lastAuditId == null
+        && now('createdAt') && now('updatedAt') && sized()
+        && after('handovers', new().handoverId).fromUserId == uid()
+        && after('handovers', new().handoverId).teamId == new().teamId
+        && id in after('handovers', new().handoverId).pendingItemIds;
+      // IK-16: ACCEPTED ve SETTLED kalem için hiçbir dal doğru olmaz.
+      allow update: if changed().hasAny(['severity']) ? severitySynced()
+        : (edited() || accepted() || rejected() || decided() || incidentClosed());
+    }
+
+    // ------------------------------------------------------------ incidents
+
+    match /incidents/{id} {
+      function owner() { return old().ownerId == uid() && watcher(old().teamId); }
+      function isOpen() { return old().status != 'CLOSED'; }
+      function rank(s) {
+        return {'LOW': 1, 'MEDIUM': 2, 'HIGH': 3, 'CRITICAL': 4}[s];
+      }
+      function validText() {
+        return text(new().title, 5, 120) && text(new().description, 10, 2000)
+          && new().titleSearch is list && new().titleSearch.size() <= 400;
+      }
+      // Olay, yeni sorumlusunun vardiya listesinde mi? (IK-04'ün dayanağı)
+      function listed() {
+        return after('shifts', new().ownerShiftId).ownerId == new().ownerId
+          && id in after('shifts', new().ownerShiftId).openIncidentIds;
+      }
+      function unlisted() {
+        return old().ownerShiftId == null
+          || !(id in after('shifts', old().ownerShiftId).openIncidentIds);
+      }
+      // Yürürlükteki nöbetçiye geçen olay onun listesine girmek zorundadır;
+      // yoksa sonraki devirde unutulur.
+      function onDutyListed() {
+        let shiftId = before('teams', old().teamId).currentShiftId;
+        return shiftId != null && before('shifts', shiftId).ownerId == new().ownerId
+          ? (new().ownerShiftId == shiftId && listed())
+          : new().ownerShiftId == null;
+      }
+      // IK-21: halkanın kimliği, denetim kaydının kimliğiyle aynıdır.
+      function custodyMoved() {
+        let link = after('custody_events', new().lastAuditId);
+        return link.at == request.time && link.type == 'TRANSFERRED'
+          && link.incidentId == id && link.fromUserId == old().ownerId
+          && link.toUserId == new().ownerId;
+      }
+
+      function textEdited() {
+        return owner() && isOpen() && validText() && now('lastActivityAt')
+          && only(['title', 'description', 'titleSearch', 'lastActivityAt']);
+      }
+      function noteEdited() {
+        return owner() && isOpen() && only(['note', 'noteUpdatedAt'])
+          && now('noteUpdatedAt')
+          && new().note.keys().hasOnly(['summary', 'nextStep', 'riskAndCondition'])
+          && new().note.summary.size() <= 500 && new().note.nextStep.size() <= 300
+          && new().note.riskAndCondition.size() <= 300;
+      }
+      function statusMoved() {
+        return owner() && only(['status', 'lastActivityAt']) && now('lastActivityAt')
+          && new().status in {
+            'OPEN': ['INVESTIGATING', 'RESOLVED'],
+            'INVESTIGATING': ['CONTAINED', 'RESOLVED'],
+            'CONTAINED': ['RESOLVED'],
+            'RESOLVED': ['INVESTIGATING'],
+            'CLOSED': []
+          }[old().status];
+      }
+      // IK-19
+      function severityMoved() {
+        return isOpen() && now('lastActivityAt')
+          && new().severityRank == rank(new().severity)
+          && only(['severity', 'severityRank', 'lastActivityAt', 'lastAuditId'])
+          && (old().activeItemId == null
+            || after('handover_items', old().activeItemId).severity == new().severity)
+          && (new().severityRank > old().severityRank
+            ? (owner() && new().lastAuditId == old().lastAuditId)
+            : (senior(old().teamId) && audited('SEVERITY_LOWERED', id)));
+      }
+      function counted(field, max) {
+        return new()[field] == old()[field]
+          || (new()[field] == old()[field] + 1 && new()[field] <= max)
+          || (field != 'evidenceCount' && new()[field] == old()[field] - 1
+            && new()[field] >= 0);
+      }
+      function countersMoved() {
+        return owner() && isOpen() && now('lastActivityAt')
+          && only(['evidenceCount', 'indicatorCount', 'assetCount', 'lastActivityAt'])
+          && counted('evidenceCount', 50) && counted('indicatorCount', 100)
+          && counted('assetCount', 50);
+      }
+      function commented() {
+        return watcher(old().teamId) && only(['lastActivityAt']) && now('lastActivityAt');
+      }
+      // Kimlikte "_" bulunmadığı için devrin kimliği ilk parçadır.
+      function handoverLinked() {
+        return owner() && only(['activeItemId'])
+          && ((old().activeItemId == null
+              && new().activeItemId.split('_')[1] == id
+              && new().activeItemId in
+                after('handovers', new().activeItemId.split('_')[0]).pendingItemIds)
+            || (new().activeItemId == null
+              && after('handovers', old().activeItemId.split('_')[0]).status
+                == 'CANCELLED'));
+      }
+      // Vardiya dışındayken üstlenilen olay, kişi nöbete girince listesine bağlanır.
+      function adopted() {
+        return owner() && isOpen() && only(['ownerShiftId']) && listed() && unlisted();
+      }
+      // IK-13: sorumluluk, aynı işlemde sonuçlanan kalemle geçer.
+      function handedOver() {
+        return works(old().teamId) && isOpen() && old().activeItemId != null
+          && only(['ownerId', 'ownerShiftId', 'activeItemId', 'handoverCount',
+            'lastHandoverAt', 'lastAuditId'])
+          && new().activeItemId == null
+          && new().handoverCount == old().handoverCount + 1 && now('lastHandoverAt')
+          && new().lastAuditId != old().lastAuditId
+          && after('handover_items', old().activeItemId).status in ['ACCEPTED', 'SETTLED']
+          && after('handover_items', old().activeItemId).lastAuditId == new().lastAuditId
+          && custodyMoved() && unlisted()
+          && (new().ownerShiftId == null
+            ? after('handover_items', old().activeItemId).decision == 'TAKE_OVER'
+            : listed());
+      }
+      // IK-20
+      function assigned() {
+        return senior(old().teamId) && isOpen() && old().activeItemId == null
+          && only(['ownerId', 'ownerShiftId', 'lastActivityAt', 'lastAuditId'])
+          && new().ownerId != old().ownerId && now('lastActivityAt')
+          && (new().ownerId == uid() || new().ownerShiftId != null)
+          && (new().ownerId == uid()
+            || before('shifts', new().ownerShiftId).status == 'ACTIVE')
+          && onDutyListed() && unlisted() && custodyMoved()
+          && audited('INCIDENT_ASSIGNED', id);
+      }
+      // IK-17, IK-18, SD-24
+      function closed() {
+        return judge(old().teamId) && old().status == 'RESOLVED'
+          && new().status == 'CLOSED'
+          && only(['status', 'outcome', 'rootCause', 'lessons', 'duplicateOfId',
+            'closedAt', 'closedBy', 'ownerShiftId', 'activeItemId', 'lastActivityAt',
+            'lastAuditId'])
+          && !(old().severity == 'CRITICAL' && old().ownerId == uid())
+          && text(new().rootCause, 10, 1000) && text(new().lessons, 10, 1000)
+          && now('closedAt') && now('lastActivityAt') && new().closedBy == uid()
+          && new().ownerShiftId == null && new().activeItemId == null && unlisted()
+          && (old().activeItemId == null
+            || after('handover_items', old().activeItemId).status == 'SETTLED')
+          && (new().outcome == 'DUPLICATE'
+            ? (new().duplicateOfId != id
+              && before('incidents', new().duplicateOfId).teamId == old().teamId
+              && before('incidents', new().duplicateOfId).outcome != 'DUPLICATE')
+            : (new().outcome in ['TRUE_POSITIVE', 'FALSE_POSITIVE', 'BENIGN']
+              && new().duplicateOfId == null))
+          && audited('INCIDENT_CLOSED', id);
+      }
+      // SD-23
+      function reopened() {
+        return senior(old().teamId) && old().status == 'CLOSED'
+          && new().status == 'INVESTIGATING' && new().ownerId == uid()
+          && only(['status', 'ownerId', 'ownerShiftId', 'outcome', 'rootCause',
+            'lessons', 'duplicateOfId', 'closedAt', 'closedBy', 'lastActivityAt',
+            'lastAuditId'])
+          && new().outcome == null && new().closedAt == null && now('lastActivityAt')
+          && onDutyListed()
+          && (old().ownerId == uid() || custodyMoved())
+          && audited('INCIDENT_REOPENED', id);
+      }
+
+      allow read: if reads(old().teamId);
+      // IK-03: sorumlusu, yürürlükteki vardiyanın nöbetçisidir.
+      allow create: if watcher(new().teamId)
+        && new().ownerId == uid() && new().openedBy == uid()
+        && new().status == 'OPEN' && validText()
+        && new().code.matches('^OLY-[A-Z0-9]{6}$')
+        && new().severityRank == rank(new().severity)
+        && new().ownerShiftId == before('teams', new().teamId).currentShiftId
+        && listed()
+        && new().evidenceCount == 0 && new().indicatorCount == 0
+        && new().assetCount == 0 && new().handoverCount == 0
+        && new().outcome == null && new().closedAt == null
+        && new().lastAuditId == null
+        && now('openedAt') && now('lastActivityAt')
+        // SD-02: devir sürerken açılan olay aynı işlemde kalem olur.
+        && (after('shifts', new().ownerShiftId).status == 'HANDING_OVER'
+          ? new().activeItemId in after('handovers',
+              after('shifts', new().ownerShiftId).handoverId).pendingItemIds
+          : new().activeItemId == null);
+      allow update: if changed().hasAny(['lastAuditId'])
+        ? (handedOver() || assigned() || closed() || reopened() || severityMoved())
+        : (textEdited() || noteEdited() || statusMoved() || severityMoved()
+          || countersMoved() || commented() || handoverLinked() || adopted());
+    }
+
+    // --------------------------------------------------- yalnızca eklenenler
+    // IK-24: update ve delete tanımlı değildir; admin dahil herkese kapalıdır.
+
+    match /incident_events/{id} {
+      allow read: if reads(old().teamId);
+      allow create: if works(new().teamId)
+        && new().keys().hasOnly(['incidentId', 'teamId', 'type', 'text', 'fromValue',
+          'toValue', 'actorId', 'at'])
+        && new().actorId == uid() && now('at')
+        && new().type in ['COMMENT', 'OPENED', 'STATUS_CHANGED', 'SEVERITY_CHANGED',
+          'OWNER_CHANGED', 'EVIDENCE_ADDED', 'EVIDENCE_VOIDED', 'CLOSED', 'REOPENED']
+        && (new().type != 'COMMENT' || watcher(new().teamId))
+        && text(new().text, new().type == 'COMMENT' ? 1 : 0, 1000)
+        && after('incidents', new().incidentId).teamId == new().teamId
+        // Olayda aynı anda gerçekleşen bir değişiklik olmadan hareket yazılamaz.
+        && (after('incidents', new().incidentId).lastActivityAt == request.time
+          || after('incidents', new().incidentId).lastHandoverAt == request.time);
+    }
+
+    match /custody_events/{id} {
+      function incident() { return after('incidents', new().incidentId); }
+      allow read: if reads(old().teamId);
+      allow create: if works(new().teamId)
+        && new().actorId == uid() && now('at') && text(new().reason, 1, 700)
+        && incident().teamId == new().teamId
+        && (new().type == 'TRANSFERRED'
+          ? (incident().lastAuditId == id && new().evidenceId == null
+            && new().fromUserId == before('incidents', new().incidentId).ownerId
+            && new().toUserId == incident().ownerId)
+          : (incident().ownerId == uid()
+            && after('evidence', new().evidenceId).incidentId == new().incidentId
+            && new().type in ['COLLECTED', 'HASH_VERIFIED', 'HASH_MISMATCH', 'VOIDED']
+            && (new().type != 'COLLECTED'
+              || after('evidence', new().evidenceId).createdAt == request.time)
+            && (new().type != 'VOIDED'
+              || after('evidence', new().evidenceId).lastAuditId == id)));
+    }
+
+    match /audit_logs/{id} {
+      allow read: if active() && me().role in ['admin', 'auditor'];
+      // TH-05, TH-06
+      allow create: if active() && me().role != 'auditor'
+        && new().keys().hasOnly(['actorId', 'action', 'targetType', 'targetId',
+          'teamId', 'reason', 'at'])
+        && new().actorId == uid() && now('at')
+        && new().action in ['ITEM_ACCEPTED', 'ITEM_REJECTED', 'ITEM_DECIDED',
+          'HANDOVER_COMPLETED', 'INCOMING_CHANGED', 'INCIDENT_CLOSED',
+          'INCIDENT_REOPENED', 'SEVERITY_LOWERED', 'INCIDENT_ASSIGNED',
+          'EVIDENCE_VOIDED', 'ROLE_CHANGED', 'TEAM_CHANGED', 'STATUS_CHANGED']
+        && text(new().targetId, 1, 200)
+        && new().reason is string && new().reason.size() <= 1000;
+    }
+
+    // ------------------------------------------------- olayın alt kayıtları
+
+    function ownsOpen(incidentId, t) {
+      return watcher(t) && before('incidents', incidentId).ownerId == uid()
+        && before('incidents', incidentId).teamId == t
+        && before('incidents', incidentId).status != 'CLOSED';
+    }
+    function countMoved(incidentId, field, step) {
+      return after('incidents', incidentId)[field]
+        == before('incidents', incidentId)[field] + step;
+    }
+
+    match /evidence/{id} {
+      allow read: if reads(old().teamId);
+      allow create: if ownsOpen(new().incidentId, new().teamId)
+        && countMoved(new().incidentId, 'evidenceCount', 1)
+        && text(new().name, 2, 120) && text(new().sourceLocation, 2, 200)
+        && new().description is string && new().description.size() <= 1000
+        && new().type in ['FILE', 'DISK_IMAGE', 'LOG', 'SCREENSHOT', 'NETWORK_CAPTURE',
+          'OTHER']
+        && new().sha256.matches('^[0-9a-f]{64}$')
+        && new().collectedAt <= request.time && new().collectedBy == uid()
+        && new().voided == false && new().voidReason == null && new().voidedBy == null
+        && new().lastAuditId == null && now('createdAt');
+      // IK-22: yalnızca geçersiz sayılabilir ve yalnızca bir kez.
+      allow update: if ownsOpen(old().incidentId, old().teamId)
+        && old().voided == false && new().voided == true
+        && only(['voided', 'voidReason', 'voidedBy', 'lastAuditId'])
+        && reason(new().voidReason) && new().voidedBy == uid()
+        && after('custody_events', new().lastAuditId).evidenceId == id
+        && audited('EVIDENCE_VOIDED', id);
+    }
+
+    match /assets/{id} {
+      function valid() {
+        return text(new().name, 2, 80)
+          && new().type in ['SERVER', 'WORKSTATION', 'NETWORK', 'ACCOUNT', 'APPLICATION']
+          && new().criticality in ['LOW', 'MEDIUM', 'HIGH'];
+      }
+      allow read: if reads(old().teamId);
+      allow create: if ownsOpen(new().incidentId, new().teamId) && valid()
+        && countMoved(new().incidentId, 'assetCount', 1)
+        && new().addedBy == uid() && now('createdAt');
+      allow update: if ownsOpen(old().incidentId, old().teamId) && valid()
+        && only(['name', 'type', 'criticality']);
+      allow delete: if ownsOpen(old().incidentId, old().teamId)
+        && countMoved(old().incidentId, 'assetCount', -1);
+    }
+
+    match /indicators/{id} {
+      function valid() {
+        return text(new().value, 2, 2000)
+          && new().type in ['IPV4', 'IPV6', 'DOMAIN', 'URL', 'MD5', 'SHA1', 'SHA256'];
+      }
+      allow read: if reads(old().teamId);
+      allow create: if ownsOpen(new().incidentId, new().teamId) && valid()
+        && countMoved(new().incidentId, 'indicatorCount', 1)
+        && new().addedBy == uid() && now('createdAt');
+      allow update: if ownsOpen(old().incidentId, old().teamId) && valid()
+        && only(['type', 'value']);
+      allow delete: if ownsOpen(old().incidentId, old().teamId)
+        && countMoved(old().incidentId, 'indicatorCount', -1);
+    }
+
+    match /escalations/{id} {
+      function manual() {
+        return new().kind == 'MANUAL' && new().handoverItemId == null
+          && ownsOpen(new().incidentId, new().teamId)
+          && new().severityRank == before('incidents', new().incidentId).severityRank;
+      }
+      function rejection() {
+        let item = after('handover_items', new().handoverItemId);
+        return new().kind == 'HANDOVER_REJECTION' && watcher(new().teamId)
+          && id == new().handoverItemId + '_' + string(item.correctionCount)
+          && item.status == 'REJECTED' && item.rejectedBy == uid()
+          && item.updatedAt == request.time && item.incidentId == new().incidentId
+          && item.teamId == new().teamId;
+      }
+      function finished() {
+        return old().status == 'OPEN' && now('closedAt')
+          && only(['status', 'decision', 'decidedBy', 'closedAt']);
+      }
+      allow read: if reads(old().teamId);
+      allow create: if (manual() || rejection())
+        && new().status == 'OPEN' && reason(new().reason)
+        && new().openedBy == uid() && now('openedAt')
+        && new().decision == null && new().decidedBy == null && new().closedAt == null;
+      allow update: if finished() && (
+        (new().status == 'DECIDED' && judge(old().teamId) && new().decidedBy == uid()
+          && (old().kind == 'MANUAL'
+            ? reason(new().decision)
+            : after('handover_items', old().handoverItemId).status != 'REJECTED'))
+        || (new().status == 'WITHDRAWN' && old().kind == 'MANUAL'
+          && old().openedBy == uid() && watcher(old().teamId)
+          && new().decision == null && new().decidedBy == null));
+    }
+
+    // ------------------------------------------------------------ playbooks
+
+    match /playbooks/{id} {
+      function manager() {
+        return active() && me().role in ['admin', 'senior_analyst'];
+      }
+      function valid() {
+        return text(new().name, 3, 80) && new().steps is list
+          && new().steps.size() >= 1 && new().steps.size() <= 30
+          && new().description is string && new().description.size() <= 1000
+          && new().archived is bool && new().updatedBy == uid() && now('updatedAt');
+      }
+      allow read: if active();
+      allow create: if manager() && valid() && new().runCount == 0
+        && new().lastRunId == null;
+      allow update: if (manager() && valid()
+          && only(['name', 'description', 'steps', 'archived', 'updatedBy', 'updatedAt']))
+        || (active() && me().role in ['analyst', 'senior_analyst']
+          && only(['runCount', 'lastRunId'])
+          && new().runCount == old().runCount + 1
+          && after('playbook_runs', new().lastRunId).playbookId == id
+          && after('playbook_runs', new().lastRunId).startedAt == request.time);
+      allow delete: if admin() && old().runCount == 0;
+    }
+
+    match /playbook_runs/{id} {
+      allow read: if reads(old().teamId);
+      allow create: if ownsOpen(new().incidentId, new().teamId)
+        && new().status == 'RUNNING' && new().startedBy == uid() && now('startedAt')
+        && new().finishedAt == null && new().abortReason == null
+        // IK-23: adım sayısı şablonla aynı; metinleri uygulama kopyalar.
+        && new().steps.size() == before('playbooks', new().playbookId).steps.size()
+        && before('playbooks', new().playbookId).archived == false
+        && after('playbooks', new().playbookId).lastRunId == id;
+      allow update: if ownsOpen(old().incidentId, old().teamId)
+        && old().status == 'RUNNING'
+        && only(['steps', 'status', 'abortReason', 'finishedAt'])
+        && new().steps.size() == old().steps.size()
+        && (new().status == 'RUNNING'
+          || (now('finishedAt') && (new().status == 'COMPLETED'
+            || (new().status == 'ABORTED' && reason(new().abortReason)))));
+    }
+
+    // -------------------------------------------------------- notifications
+
+    match /notifications/{id} {
+      allow read, delete: if active() && old().userId == uid();
+      allow update: if active() && old().userId == uid() && only(['read'])
+        && new().read is bool;
+      allow create: if active() && me().role != 'auditor'
+        && new().keys().hasOnly(['userId', 'type', 'title', 'route', 'actorId', 'read',
+          'createdAt'])
+        && new().actorId == uid() && new().read == false && now('createdAt')
+        && new().userId is string && text(new().title, 1, 120)
+        && text(new().route, 1, 200)
+        && new().type in ['HANDOVER_SUBMITTED', 'ITEM_REJECTED', 'DECISION_MADE',
+          'ESCALATION_OPENED', 'INCIDENT_ASSIGNED', 'SHIFT_ASSIGNED',
+          'ACCOUNT_APPROVED', 'NEXT_SHIFT_MISSING'];
+    }
+  }
+}

@@ -32,7 +32,11 @@ erDiagram
 
 - Zaman alanları sunucu zamanıdır (`request.time`).
 - `lastAuditId`: kritik işlem gören belgede, aynı işlemde yazılan denetim kaydının kimliği (IK-25).
-- Kimlikler Firestore tarafından üretilir. İki istisna: `users/{uid}` ve `handover_items/{handoverId}_{incidentId}`. İkincisi sayesinde bir olay aynı devire iki kez giremez.
+- Kimlikler Firestore tarafından üretilir. İstisnalar:
+  - `users/{uid}`
+  - `handover_items/{handoverId}_{incidentId}`: bir olay aynı devire iki kez giremez.
+  - `escalations/{kalem}_{düzeltme sayısı}` (ret kaynaklıysa): kurallar eskalasyonu adresinden bulur.
+  - `custody_events` içindeki devir ve geçersiz sayma halkaları, işlemin denetim kaydıyla aynı kimliği taşır: zincir ile denetim kaydı birbirinden ayrılamaz.
 - "?" işareti alanın boş olabileceğini gösterir.
 
 ## 3. Koleksiyonlar
@@ -58,7 +62,7 @@ erDiagram
 | description | string | Görev tanımı |
 | menu | list<string> | Rolün gördüğü menü öğeleri |
 
-Uygulamadan yazılamaz; kurulumda bir kez yüklenir.
+İlk admin girişinde uygulama bir kez yazar; sonra kimse değiştiremez ve silemez.
 
 ### 3.3 `teams`
 
@@ -80,6 +84,7 @@ Uygulamadan yazılamaz; kurulumda bir kez yüklenir.
 | status | string | PLANNED, ACTIVE, HANDING_OVER, CLOSED |
 | openIncidentIds | list<string> | Nöbetçinin sorumluluğundaki açık olaylar, en çok 50 |
 | handoverId | string? | Bu vardiyadan çıkan son devir |
+| incomingHandoverId | string? | Bu vardiyaya yapılan devir; doluyken plan değişmez ve vardiya silinmez |
 | activatedAt, closedAt | timestamp? | Gerçekleşen zaman |
 
 ### 3.5 `handovers`
@@ -112,7 +117,7 @@ Uygulamadan yazılamaz; kurulumda bir kez yüklenir.
 | decisionReason, decidedBy | string? | (IK-10) |
 | settledBy | string? | DECISION ya da INCIDENT_CLOSED |
 | correctionCount | int | 0 ya da 1 (IK-11) |
-| updatedAt | timestamp | |
+| createdAt, updatedAt | timestamp | |
 | lastAuditId | string? | |
 
 ### 3.7 `incidents`
@@ -205,6 +210,7 @@ Kanıtın o anki zilyedi ayrıca tutulmaz; olayın `ownerId` değeridir. Geçmi�
 | steps | list<string> | 1-30 adım |
 | archived | bool | |
 | runCount | int | Sıfırdan büyükse silinemez (FR-70) |
+| lastRunId | string? | Son çalıştırma; sayacın gerçek bir çalıştırmayla arttığını gösterir |
 | updatedBy | string | |
 | updatedAt | timestamp | |
 
@@ -288,22 +294,22 @@ Kanıt sayısı bu tabloların hiçbirini büyütmez (IK-21).
 
 ## 6. Bileşik dizinler
 
+Tam liste `firestore.indexes.json` dosyasındadır. Olay listesinde bütün süzgeçler aynı sıralamayı (`lastActivityAt` ↓) kullanır. Firestore, eşitlik süzgeçlerini tek alanlı küçük dizinleri birleştirerek çözer; durum, önem ve sorumlunun her bileşimi için ayrı dizin gerekmez.
+
 | Koleksiyon | Alanlar | Kullanan ekran |
 |---|---|---|
-| incidents | teamId ↑, status ↑, severityRank ↓, lastActivityAt ↓ | Olay listesi |
-| incidents | teamId ↑, ownerId ↑, lastActivityAt ↓ | Panel, sorumluya göre süzme |
-| incidents | teamId ↑, titleSearch (dizi), lastActivityAt ↓ | Olay arama |
-| shifts | teamId ↑, status ↑, startsAt ↑ | Vardiya listesi, ardıl vardiya |
-| handovers | teamId ↑, status ↑, createdAt ↓ | Devir geçmişi |
-| handover_items | teamId ↑, handoverId ↑, severity ↑ | Devir ekranları |
-| handover_items | teamId ↑, incidentId ↑, updatedAt ↓ | Olayın devir geçmişi |
+| incidents | teamId, status, severity ya da ownerId ↑ + lastActivityAt ↓ (dört dizin) | Olay listesi, panel |
+| incidents | titleSearch (dizi) + lastActivityAt ↓; ayrıca teamId ile | Olay arama |
+| incidents | teamId ↑, openedAt ↓ | Rapor |
+| shifts | teamId ya da status ↑ + startsAt ↓ | Vardiya listesi |
+| shifts | teamId ↑, status ↑, startsAt ↑ | Ardıl vardiya |
+| handovers | teamId ya da status ↑ + createdAt ↓ | Devir geçmişi, rapor |
+| handover_items | teamId ↑, incidentId ↑, createdAt ↓ | Olayın devir geçmişi |
 | incident_events | teamId ↑, incidentId ↑, at ↓ | Zaman çizelgesi |
 | custody_events | teamId ↑, incidentId ↑, at ↑ | Kanıt zinciri |
-| indicators | teamId ↑, type ↑, value ↑ | IOC eşleşmesi |
-| escalations | teamId ↑, status ↑, severityRank ↓, openedAt ↑ | Karar listesi |
+| evidence, playbook_runs | teamId ↑, incidentId ↑, zaman | Kanıtlar, playbook |
 | notifications | userId ↑, createdAt ↓ | Bildirimler |
-| audit_logs | actorId ↑, at ↓ | Denetim kaydı |
-| audit_logs | action ↑, at ↓ | Denetim kaydı |
+| audit_logs | actorId ya da action ↑ + at ↓ | Denetim kaydı |
 
 ## 7. Sorgu kuralı
 

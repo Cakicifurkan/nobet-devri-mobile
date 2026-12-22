@@ -24,3 +24,6 @@ ui-debug.log
 
 # Yerel çıktılar
 raporlar/
+
+# Kural testleri
+node_modules/

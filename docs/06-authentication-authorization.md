@@ -42,14 +42,14 @@ Güvenlik yalnızca üçüncüye dayanır. İlk ikisi kullanıcı içindir.
 Okuma, aksi yazmadıkça `okur(teamId)` koşuluna bağlıdır. `delete`, aksi yazmadıkça herkese kapalıdır.
 
 ### users
-- **read:** Kişinin kendisi; `aktif` admin ve auditor; aynı ekipten `aktif` kullanıcı.
+- **read:** Kişinin kendisi; `aktif` admin ve auditor; aynı ekipten `aktif` kullanıcı. Admin kayıtlarını her `aktif` kullanıcı okur: nöbetçi yöneticisini tanır ve ona bildirim gönderebilir.
 - **create:** Kimlik `uid` ile aynı, rol ve ekip boş, durum `PENDING_APPROVAL`.
 - **update (kendisi):** Yalnızca `displayName`, `themeMode`, `updatedAt` değişebilir (TH-01).
 - **update (admin):** Hedef kendisi değil (IK-26). Yalnızca `role`, `teamId`, `status`, `updatedAt`, `lastAuditId` değişir. `ACTIVE` kullanıcının rolü dolu; analyst ve senior_analyst ise ekibi de dolu. `denetimli`.
 - **delete:** Kapalı (IK-27).
 
 ### roles
-- **read:** `aktif`. **write:** Kapalı.
+- **read:** `aktif`. **create:** admin, yalnızca dört rol adı için, bir kez. **update, delete:** Kapalı.
 
 ### teams
 - **create, update (ad, arşiv):** admin. Yürürlükte vardiya varken arşivlenemez.
@@ -114,19 +114,11 @@ Okuma, aksi yazmadıkça `okur(teamId)` koşuluna bağlıdır. `delete`, aksi ya
 
 ## 5. Belge erişim bütçesi
 
-Kurallar bir transaction boyunca en çok 20, tek yazma için en çok 10 belge okuyabilir. En yoğun işlem, reddedilen kalemi gelen nöbetçiye atama kararıdır:
+Kurallar tek yazmada en çok 10, bir transaction boyunca en çok 20 farklı belge okuyabilir. En yoğun işlem, reddedilen kalemi gelen nöbetçiye atama kararıdır: karar verenin kaydı, kalem, devir, olay, iki vardiya, zincir halkası, denetim kaydı ve eskalasyon.
 
-| Okunan belge | Adet |
-|---|---|
-| Karar verenin kullanıcı kaydı | 1 |
-| Kalem (sonrası) | 1 |
-| Devir (öncesi ve sonrası) | 2 |
-| Olay (sonrası) | 1 |
-| Giden ve gelen vardiya (sonrası) | 2 |
-| Zincir halkası, denetim kaydı, eskalasyon (sonrası) | 3 |
-| **Toplam farklı erişim** | **10** |
+Bu sınır emülatörde ölçüldü (22.12.2026): emülatör, 11 belge okuyan tek yazmayı ve 21 belge okuyan toplu yazmayı reddediyor. Aynı emülatörde bütün işlemler, 50 olaylı devir başlatma dahil, sınırın içinde kalıyor (AC-5.8).
 
-Bu, tasarım hesabıdır. Kesin sonuç emülatörde sınanınca bu tabloya yazılacaktır.
+50 olaylı devirde kural her kalem için yalnızca devir belgesine bakar. Bu yüzden kalemin önemi oluşturulurken değil, kabul edilirken olaydan yeniden okunur; önemi düşük yazılmış bir kalem geri okuma istemeden kabul edilemez.
 
 ## 6. Bilinen sınırlar
 

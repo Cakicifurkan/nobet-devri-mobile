@@ -1,4 +1,4 @@
-// P-3.2
+// P-3.2, P-4.1
 import 'enums.dart';
 
 class Shift {
@@ -11,6 +11,8 @@ class Shift {
     required this.endsAt,
     required this.status,
     Iterable<String> openIncidentIds = const [],
+    this.handoverId,
+    this.incomingHandoverId,
   }) : openIncidentIds = List.unmodifiable(openIncidentIds);
 
   final String id;
@@ -23,6 +25,15 @@ class Shift {
   final DateTime endsAt;
   final ShiftStatus status;
   final List<String> openIncidentIds;
+
+  /// Bu vardiyadan çıkan son devir.
+  final String? handoverId;
+
+  /// Bu vardiyaya yapılmakta olan devir; doluyken plan değişmez.
+  final String? incomingHandoverId;
+
+  bool get isCurrent =>
+      status == ShiftStatus.active || status == ShiftStatus.handingOver;
 
   Shift copyWith({
     String? ownerId,
@@ -38,6 +49,8 @@ class Shift {
       endsAt: endsAt,
       status: status ?? this.status,
       openIncidentIds: openIncidentIds ?? this.openIncidentIds,
+      handoverId: handoverId,
+      incomingHandoverId: incomingHandoverId,
     );
   }
 }

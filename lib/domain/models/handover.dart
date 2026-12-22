@@ -1,4 +1,4 @@
-// P-3.2
+// P-3.2, P-4.1
 import 'enums.dart';
 
 class Handover {
@@ -14,6 +14,9 @@ class Handover {
     required this.itemCount,
     this.generalNote = '',
     this.emptyConfirmed = false,
+    this.createdAt,
+    this.submittedAt,
+    this.completedAt,
   }) : pendingItemIds = List.unmodifiable(pendingItemIds);
 
   final String id;
@@ -31,6 +34,9 @@ class Handover {
 
   /// SD-01: kalemsiz devirde gelen nöbetçinin açık onayı.
   final bool emptyConfirmed;
+  final DateTime? createdAt;
+  final DateTime? submittedAt;
+  final DateTime? completedAt;
 
   Handover copyWith({
     String? toUserId,
@@ -52,6 +58,9 @@ class Handover {
       itemCount: itemCount ?? this.itemCount,
       generalNote: generalNote ?? this.generalNote,
       emptyConfirmed: emptyConfirmed ?? this.emptyConfirmed,
+      createdAt: createdAt,
+      submittedAt: submittedAt,
+      completedAt: completedAt,
     );
   }
 }

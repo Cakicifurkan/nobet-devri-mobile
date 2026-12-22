@@ -1,4 +1,4 @@
-// P-3.2
+// P-3.2, P-4.1
 import 'enums.dart';
 import 'handover_note.dart';
 
@@ -17,6 +17,7 @@ class HandoverItem {
     this.decisionReason,
     this.decidedBy,
     this.correctionCount = 0,
+    this.updatedAt,
   });
 
   final String handoverId;
@@ -36,6 +37,7 @@ class HandoverItem {
 
   /// IK-11: en çok bir kez düzeltmeye gönderilebilir.
   final int correctionCount;
+  final DateTime? updatedAt;
 
   /// Aynı olay bir devire iki kez giremesin diye kimlik ikisinden türetilir.
   String get id => idFor(handoverId, incidentId);
@@ -46,6 +48,7 @@ class HandoverItem {
   bool get isComplete => note.isCompleteFor(severity);
 
   HandoverItem copyWith({
+    Severity? severity,
     HandoverItemStatus? status,
     HandoverNote? note,
     String? readBack,
@@ -60,7 +63,7 @@ class HandoverItem {
       handoverId: handoverId,
       incidentId: incidentId,
       incidentTitle: incidentTitle,
-      severity: severity,
+      severity: severity ?? this.severity,
       status: status ?? this.status,
       note: note ?? this.note,
       readBack: readBack ?? this.readBack,
@@ -70,6 +73,7 @@ class HandoverItem {
       decisionReason: decisionReason ?? this.decisionReason,
       decidedBy: decidedBy ?? this.decidedBy,
       correctionCount: correctionCount ?? this.correctionCount,
+      updatedAt: updatedAt,
     );
   }
 }

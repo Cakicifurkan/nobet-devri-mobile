@@ -342,7 +342,7 @@ Baştaki ve sondaki boşluklar silinir; yalnızca boşluktan oluşan değer boş
 | Playbook | Ad | metin | Evet | 3-80 | Playbook adı 3 ile 80 karakter arasında olmalı. |
 | Playbook | Adımlar | liste | Evet | 1-30 adım, adım 3-200 karakter | Playbook en az 1, en çok 30 adım içermeli. |
 
-**Sayı sınırları:** olay başına en çok 50 kanıt, 100 IOC, 50 varlık. Nöbetçi başına en çok 50 açık olay.
+**Sayı sınırları:** olay başına en çok 50 kanıt, 100 IOC, 50 varlık. Nöbetçi başına en çok 50 açık olay. Sayaçlar kurallarda denetlenir; tek istekte birden çok kayıt ekleyip sayacı bir artıran istek bu sınırı aşabilir, zararı kendi olayıyla sınırlıdır.
 
 ---
 
@@ -352,10 +352,10 @@ C oluşturma, R okuma, U güncelleme, D silme. "—" yetki yok demektir. analyst
 
 | Kaynak | admin | senior_analyst | analyst | auditor |
 |---|---|---|---|---|
-| Kullanıcı (başkası) | R U (rol, ekip, durum) | R (kendi ekibi) | R (kendi ekibi) | R |
+| Kullanıcı (başkası) | R U (rol, ekip, durum) | R (kendi ekibi ve yöneticiler) | R (kendi ekibi ve yöneticiler) | R |
 | Kendi profili | R U (ad, tema) | R U (ad, tema) | R U (ad, tema) | R U (ad, tema) |
-| Rol tanımı | R | R | R | R |
-| Ekip | C R U | R (kendi ekibi) | R (kendi ekibi) | R |
+| Rol tanımı | C (kurulumda bir kez) R | R | R | R |
+| Ekip (yalnızca adı) | C R U | R | R | R |
 | Vardiya | C R U D (U, D yalnızca PLANNED) | R; kendi vardiyasında durum | R; kendi vardiyasında durum | R |
 | Devir | R U (yalnızca gelen nöbetçiyi değiştirme) | R; giden ya da gelen nöbetçiyse C U | R; giden ya da gelen nöbetçiyse C U | R |
 | Kalem | R U (karar: ata, düzeltmeye gönder) | R U (nöbetçiyse işlem, değilse karar) | R U (yalnızca nöbetçiyse) | R |
@@ -408,6 +408,7 @@ Bu tablo `firestore.rules` dosyasının ve kural testlerinin tek kaynağıdır. 
 | SD-24 | DUPLICATE için asıl olay seçiliyor | Kendisi ve başka bir tekrar seçilemez | Bu olaylar listede çıkmaz | IK-17 |
 | SD-25 | Nöbetçinin üstünde 50 açık olay var | Yeni olay açılamaz | "Üst sınıra ulaştın. Eskalasyon aç." | IK-03 |
 | SD-26 | Ortalama hesaplanacak, kapanmış olay yok | Değer hesaplanmaz | "—" | — |
+| SD-27 | Devir sürerken olayın önemi değişti | Kalemin önemi de aynı işlemde değişir; gönderilmiş kalemin risk alanı yeni öneme yetmiyorsa kalem DRAFT olur | Giden: "Olayın önemi yükseldi, kalemi tamamla" | IK-05, IK-08 |
 
 ---
 
@@ -470,7 +471,7 @@ Varsayım: saldırgan uygulamayı kullanmak zorunda değildir; geçerli bir hesa
 | IK-01 | ✓ | ✓ | ✓ | `teams.currentShiftId` |
 | IK-02 | ✓ | ✓ | ◐ | Tek nöbetçi alanı denetlenir. Çakışma sorgu gerektirdiği için yalnızca istemcidedir; vardiyayı sadece admin planlar. |
 | IK-03 | ✓ | ✓ | ✓ | Açık olayda `ownerId` boş olamaz |
-| IK-04 | ✓ | ✓ | ✓ | `handovers.pendingItemIds`, `shifts.openIncidentIds` ile aynı olmalı |
+| IK-04 | ✓ | ✓ | ✓ | `handovers.pendingItemIds`, `shifts.openIncidentIds` ile aynı olmalı. Nöbetçiye geçen olay bu listeye girmek zorundadır; nöbet dışında üstlenilen olayı uygulama devirden önce listeye bağlar. |
 | IK-05 | ✓ | ✓ | ✓ | Kalem PENDING olurken alan uzunlukları |
 | IK-06 | ✓ | ✓ | ✓ | `fromUserId != toUserId` |
 | IK-07 | ✓ | ✓ | ✓ | Bir yazmada listeden tek kalem çıkabilir |

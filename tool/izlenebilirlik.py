@@ -8,7 +8,7 @@ import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-EXPECTED = {"FR": 82, "IK": 28, "SD": 26, "KG": 14, "TH": 12}
+EXPECTED = {"FR": 82, "IK": 28, "SD": 27, "KG": 14, "TH": 12}
 CODE = re.compile(r"\b(?:FR|IK|SD|KG|TH)-\d\d\b")
 
 
@@ -34,9 +34,12 @@ def main():
 
     docs = join("docs", "*.md")
     code = join("lib", "*.dart")
-    tests = join("test", "*.dart")
+    tests = {**join("test", "*.dart"),
+             **{p: read(p) for p in sorted((ROOT / "test/rules").glob("*.mjs"))}}
+    rules_file = read(ROOT / "firestore.rules")
 
-    for path, text in {**docs, **code, **tests}.items():
+    for path, text in {**docs, **code, **tests,
+                       ROOT / "firestore.rules": rules_file}.items():
         for ref in sorted(set(CODE.findall(text)) - defined):
             problems.append(f"{path.relative_to(ROOT)}: tanımsız kod {ref}")
 
@@ -55,6 +58,8 @@ def main():
     criteria = re.findall(r"\*\*(AC-(\d+)\.\d+)\*\*", prompts)
     test_text = "\n".join(tests.values())
     tested = set(re.findall(r"['\"](AC-\d+\.\d+)\b", test_text))
+    rule_tests = "\n".join(re.findall(r"test\('([^']+)'", "\n".join(
+        t for p, t in tests.items() if p.suffix == ".mjs")))
     coded = [ac for ac, group in criteria if int(group) >= 3]
     for ac in coded:
         if ac not in tested:
@@ -65,13 +70,23 @@ def main():
     # Yorumda geçmesi yetmez: kodda ihlal olarak fırlatılmalı, testte ihlali sınanmalı.
     in_code = [r for r in rules if f"'{r}'" in code_text]
     in_test = [r for r in rules if f"violates('{r}')" in test_text]
+    # Sunucu tarafı: firestore.rules içinde geçmeli ve emülatör testinin adında olmalı.
+    in_rules = [r for r in rules if r in rules_file]
+    in_rule_test = [r for r in rules if r in rule_tests]
+    for r in rules:
+        if r not in in_test and r not in in_rule_test:
+            problems.append(f"{r} için hiçbir ihlal testi yok")
+    threats = [f"TH-{i:02d}" for i in range(1, EXPECTED["TH"] + 1)]
 
     print(f"Tanımlı kod          : {len(defined)}")
     print(f"Prompt               : {len(prompt_ids)}")
     print(f"Testi olan kriter    : {sum(ac in tested for ac in coded)}/{len(coded)}")
     print(f"Kodda uygulanan kural: {len(in_code)}/{len(rules)}")
     print(f"İhlali sınanan kural : {len(in_test)}/{len(rules)}")
-    print("Sırada bekleyen      : " + ", ".join(r for r in rules if r not in in_code))
+    print(f"Sunucu kuralında geçen: {len(in_rules)}/{len(rules)}")
+    print(f"Sunucuda sınanan kural: {len(in_rule_test)}/{len(rules)}")
+    print(f"Sınanan tehdit       : {sum(t in rule_tests or t in test_text for t in threats)}/{len(threats)}")
+    print("Yalnızca sunucuda    : " + ", ".join(r for r in rules if r not in in_code))
     for r in in_code:
         if r not in in_test:
             problems.append(f"{r} kodda uygulanıyor ama ihlal testi yok")

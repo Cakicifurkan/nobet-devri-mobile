@@ -1,4 +1,4 @@
-// P-3.3 – Devir teslim kuralları (IK-04 – IK-16)
+// P-3.3, P-4.3 – Devir teslim kuralları (IK-04 – IK-16)
 import '../models/app_user.dart';
 import '../models/enums.dart';
 import '../models/handover.dart';
@@ -106,7 +106,9 @@ abstract final class HandoverPolicy {
         fromUserId: actor.uid,
         toUserId: next.ownerId,
         status: HandoverStatus.draft,
-        pendingItemIds: items.map((i) => i.id),
+        // Vardiyadaki sırayla: firestore.rules iki listeyi birebir karşılaştırır.
+        pendingItemIds: current.openIncidentIds
+            .map((id) => HandoverItem.idFor(handoverId, id)),
         itemCount: items.length,
       ),
       items: items,
@@ -357,6 +359,18 @@ abstract final class HandoverPolicy {
     );
   }
 
+  /// SD-27: devir sürerken olayın önemi değişti. Gönderilmiş kalem yeni öneme
+  /// göre eksik kaldıysa giden nöbetçi tamamlasın diye taslağa döner.
+  static HandoverItem syncSeverity(HandoverItem item, Severity severity) {
+    if (item.status.isFinal) return item;
+    final updated = item.copyWith(severity: severity);
+    final mustReturn =
+        item.status == HandoverItemStatus.pending && !updated.isComplete;
+    return mustReturn
+        ? updated.copyWith(status: HandoverItemStatus.draft)
+        : updated;
+  }
+
   /// SD-04 ve SD-05: gelmeyen ya da devam edemeyen nöbetçi değiştirilir.
   static HandoverCompletion changeIncoming({
     required AppUser actor,
@@ -379,8 +393,7 @@ abstract final class HandoverPolicy {
     }
     final canStandWatch = newIncoming.isActive &&
         newIncoming.teamId == handover.teamId &&
-        (newIncoming.role == UserRole.analyst ||
-            newIncoming.role == UserRole.seniorAnalyst);
+        newIncoming.standsWatch;
     if (!canStandWatch) {
       throw const RuleViolation('IK-02',
           'Seçilen kişi bu ekipte nöbet tutamıyor. Ekipten etkin bir analist seç.');
@@ -388,7 +401,10 @@ abstract final class HandoverPolicy {
     return HandoverCompletion(
       handover: handover.copyWith(toUserId: newIncoming.uid),
       fromShift: fromShift,
-      toShift: toShift.copyWith(ownerId: newIncoming.uid),
+      // Önceki kişinin kabul ettiği olaylar onda kalır (SD-05); yeni nöbetçinin
+      // listesine sayılmaz.
+      toShift: toShift.copyWith(
+          ownerId: newIncoming.uid, openIncidentIds: const []),
     );
   }
 
